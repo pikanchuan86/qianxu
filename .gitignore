@@ -1,0 +1,15 @@
+.vercel
+e.log
+node_modules/
+__pycache__/
+*.pyc
+.env*
+!.env.example
+.test-output/
+public/
+android/.gradle/
+android/app/build/
+dist-apk/
+.data-transaction/
+.data-transaction.lock
+.runner.lock

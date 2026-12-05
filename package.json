@@ -1,0 +1,26 @@
+{
+  "name": "qianxu-ai-daily",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Qianxu — AI-curated frontier tech news aggregator & Q&A web app",
+  "scripts": {
+    "build": "node scripts/build-assets.cjs",
+    "dev": "node scripts/dev-server.cjs",
+    "test": "node --test tests/*.test.cjs",
+    "android:sync": "cap sync android",
+    "android:open": "cap open android",
+    "android:debug": "cd android && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/core": "^7.4.3",
+    "cheerio": "1.2.0",
+    "dompurify": "3.4.14",
+    "fast-xml-parser": "5.11.1",
+    "lucide-static": "1.41.0",
+    "marked": "18.0.11"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.3"
+  }
+}

@@ -1,0 +1,49 @@
+name: 每10分钟更新新闻
+
+on:
+  schedule:
+    - cron: '7 * * * *'
+    - cron: '17 * * * *'
+    - cron: '27 * * * *'
+    - cron: '37 * * * *'
+    - cron: '47 * * * *'
+    - cron: '57 * * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-news
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 抓取 + AI 中文富化（仅用标准库，无需 pip 依赖）
+        env:
+          ENRICH_PROVIDER: kimi
+          KIMI_KEY: ${{ secrets.KIMI_KEY }}
+          KIMI_MODEL: kimi-for-coding
+          QWEN_KEY: ${{ secrets.QWEN_KEY }}
+        run: python3 enrich_news.py
+
+      - name: 校验并提交推送分片数据
+        env:
+          AID_DATA_COMMIT_MESSAGE: 'chore: 自动更新新闻（AI 中文富化）'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          python3 scripts/publish_news_data.py --publish
