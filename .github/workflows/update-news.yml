@@ -1,13 +1,13 @@
-name: 每10分钟更新新闻
+name: 更新新闻（手动 / 自托管定时）
 
 on:
-  schedule:
-    - cron: '7 * * * *'
-    - cron: '17 * * * *'
-    - cron: '27 * * * *'
-    - cron: '37 * * * *'
-    - cron: '47 * * * *'
-    - cron: '57 * * * *'
+  # 开源模板默认仅支持手动触发，避免未配置 Secrets 时被定时任务报错刷屏。
+  # 自托管配置好 KIMI_KEY / QWEN_KEY 等 Secrets 后，可取消下方 schedule 注释启用定时采集：
+  # schedule:
+  #   - cron: '7 * * * *'
+  #   - cron: '22 * * * *'
+  #   - cron: '37 * * * *'
+  #   - cron: '52 * * * *'
   workflow_dispatch: {}
 
 permissions:
