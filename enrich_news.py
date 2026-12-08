@@ -43,9 +43,10 @@ DIGEST_INTERVAL_SEC = int(os.environ.get('AID_DIGEST_INTERVAL_SEC', 3600))
 DIGEST_MIN_NEW = int(os.environ.get('AID_DIGEST_MIN_NEW', 15))
 DEDUP_WINDOW_SEC = int(os.environ.get('AID_DEDUP_WINDOW_SEC', 36 * 3600))
 SOURCE_WORKERS = int(os.environ.get('AID_SOURCE_WORKERS', '12'))
-LLM_WORKERS = int(os.environ.get('AID_LLM_WORKERS', '2'))
-BATCH_SIZE = max(1, min(6, int(os.environ.get('AID_BATCH_SIZE', '2'))))
+LLM_WORKERS = int(os.environ.get('AID_LLM_WORKERS', '3'))
+BATCH_SIZE = max(1, min(6, int(os.environ.get('AID_BATCH_SIZE', '1'))))
 TRIAGE_CHUNK = max(5, int(os.environ.get('AID_TRIAGE_CHUNK', '50')))
+TRIAGE_MIN_ITEMS = max(3, int(os.environ.get('AID_TRIAGE_MIN_ITEMS', '8')))
 LIST_KEYS = ('id', 'title', 'summary', 'category', 'tags', 'source', 'time', 'ts', 'url', 'image', 'stocks')
 PROMPT_VERSION = '2026-12-08-fast-v3'
 
@@ -650,12 +651,12 @@ def _prepare_one(raw):
 
 
 def process_batch_pipeline(candidates):
-    """高效三段式管线:预筛 + 批量初筛 -> 12路并发补全文 -> 控并发批富化(避开429)。"""
+    """高效三段式管线:0ms预筛 -> 12路并发补全文 -> 大批量按需初筛 -> 控并发富化(避开429与502)。"""
     if not candidates:
         return []
 
     outcome_by_idx = {}
-    triage_pool = []
+    io_pool_items = []
     # 阶段 0: 0ms 规则预筛(促销标题、/video/ 视频页等)
     for idx, raw in enumerate(candidates):
         reason = editorial_exclusion_reason(raw.get('title', ''), raw.get('url', ''))
@@ -663,37 +664,37 @@ def process_batch_pipeline(candidates):
             print(f"  ⚠️ 预筛排除「{raw.get('title','')[:40]}」: {reason}")
             outcome_by_idx[idx] = {'status': 'excluded', 'item': None}
         else:
-            triage_pool.append((idx, raw))
+            io_pool_items.append((idx, raw))
 
-    # 阶段 1: 批量初筛(1 次轻量模型调用砍掉 ~70% 无关条目)
-    kept_pairs = triage_pool
-    if len(triage_pool) >= 3 and os.environ.get('AID_BATCH_TRIAGE', '1') != '0':
-        t0 = time.monotonic()
-        kept_raws, skipped_raws = triage_candidates([raw for _, raw in triage_pool])
-        kept_urls = {canonical_url(r.get('url')) for r in kept_raws}
-        kept_pairs = []
-        for idx, raw in triage_pool:
-            if canonical_url(raw.get('url')) in kept_urls:
-                kept_pairs.append((idx, raw))
-            else:
-                outcome_by_idx[idx] = {'status': 'excluded', 'item': None}
-        print(f"⚡ 批量初筛完成:保留 {len(kept_pairs)}/{len(triage_pool)} 条 (耗时 {time.monotonic() - t0:.1f}s)")
-
-    # 阶段 2: 高并发 I/O 原文补抓与完整性校验(与模型并发解耦)
+    # 阶段 1: 高并发 I/O 原文补抓与完整性校验(12路并发通常 1-3s,先剔除大量无正文/跳转页)
     ready_pairs = []
-    if kept_pairs:
+    if io_pool_items:
         t1 = time.monotonic()
-        io_workers = min(max(1, SOURCE_WORKERS), len(kept_pairs))
+        io_workers = min(max(1, SOURCE_WORKERS), len(io_pool_items))
         with ThreadPoolExecutor(max_workers=io_workers) as io_pool:
-            prep_results = list(io_pool.map(_prepare_one, [raw for _, raw in kept_pairs]))
-        for (idx, _), res in zip(kept_pairs, prep_results):
+            prep_results = list(io_pool.map(_prepare_one, [raw for _, raw in io_pool_items]))
+        for (idx, _), res in zip(io_pool_items, prep_results):
             if res['status'] == 'ready':
                 ready_pairs.append((idx, res['prepared']))
             else:
                 outcome_by_idx[idx] = res
-        print(f"⚡ 原文校验补抓完成:通过 {len(ready_pairs)}/{len(kept_pairs)} 条 (耗时 {time.monotonic() - t1:.1f}s)")
+        print(f"⚡ 原文校验补抓完成:通过 {len(ready_pairs)}/{len(io_pool_items)} 条 (耗时 {time.monotonic() - t1:.1f}s)")
 
-    # 阶段 3: 控并发分批富化(BATCH_SIZE=3, LLM_WORKERS=2 -> 避开 429 限流)
+    # 阶段 2: 仅在大积压批次(>= TRIAGE_MIN_ITEMS)启用批量初筛,常规小批 0s 直通
+    if len(ready_pairs) >= TRIAGE_MIN_ITEMS and os.environ.get('AID_BATCH_TRIAGE', '1') != '0':
+        t0 = time.monotonic()
+        kept_raws, _ = triage_candidates([p for _, p in ready_pairs])
+        kept_urls = {canonical_url(r.get('url')) for r in kept_raws}
+        filtered_pairs = []
+        for idx, p in ready_pairs:
+            if canonical_url(p.get('url')) in kept_urls:
+                filtered_pairs.append((idx, p))
+            else:
+                outcome_by_idx[idx] = {'status': 'excluded', 'item': None}
+        print(f"⚡ 批量初筛完成:保留 {len(filtered_pairs)}/{len(ready_pairs)} 条 (耗时 {time.monotonic() - t0:.1f}s)")
+        ready_pairs = filtered_pairs
+
+    # 阶段 3: 控并发富化(默认单篇 3 路并发避开上游 502 超时与 429 限流,高速端点可通过 AID_BATCH_SIZE 调大批次)
     if ready_pairs:
         t2 = time.monotonic()
         chunks = [ready_pairs[i:i + BATCH_SIZE] for i in range(0, len(ready_pairs), BATCH_SIZE)]
@@ -707,7 +708,7 @@ def process_batch_pipeline(candidates):
             for (idx, _), out in zip(ch, outs):
                 outcome_by_idx[idx] = out
         ok_cnt = sum(1 for ch, outs in zip(chunks, chunk_results) for o in outs if o['status'] == 'success')
-        print(f"⚡ 批量富化完成:产出 {ok_cnt}/{len(ready_pairs)} 条 ({len(chunks)} 批, 耗时 {time.monotonic() - t2:.1f}s)")
+        print(f"⚡ 并发富化完成:产出 {ok_cnt}/{len(ready_pairs)} 条 ({len(chunks)} 次请求, 耗时 {time.monotonic() - t2:.1f}s)")
 
     return [outcome_by_idx.get(i, {'status': 'excluded', 'item': None}) for i in range(len(candidates))]
 
