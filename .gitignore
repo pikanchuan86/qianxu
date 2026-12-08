@@ -13,3 +13,4 @@ dist-apk/
 .data-transaction/
 .data-transaction.lock
 .runner.lock
+.rss_cache.json

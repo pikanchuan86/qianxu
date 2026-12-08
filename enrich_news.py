@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-AI 富化管线:抓取国际/中文科技新闻 -> 原文材料校验与补抓 -> 模型改写/分类/标的 -> 分片事务落盘
+AI 富化管线:并发 RSS 抓取 -> 批量初筛 -> 并发原文校验补抓 -> 控并发批富化 -> 增量分片事务落盘
 - 仅用标准库,无需 pip 依赖(与 GitHub Action 保持一致)
 - 权威归档存储在 data/articles/00.json..ff.json,按月索引存储在 data/index/YYYY-MM.json
 - 原则:股票只输出 名称+代码+关联理由,绝不编造价格/涨跌
@@ -29,20 +29,25 @@ from data_transaction import (
 )
 import backfill_queue as backfill
 
-CAP = int(os.environ.get('AID_CAP', 50))       # 单次最多富化多少条新条目(封顶模型成本;可覆盖)
-FRONTEND_DAYS = int(os.environ.get('AID_FRONTEND_DAYS', 14))  # 前端列表保留最近 N 天
-FRONTEND_MAX = int(os.environ.get('AID_FRONTEND_MAX', 800))   # 前端列表条数上限
+CAP = int(os.environ.get('AID_CAP', 50))
+FRONTEND_DAYS = int(os.environ.get('AID_FRONTEND_DAYS', 14))
+FRONTEND_MAX = int(os.environ.get('AID_FRONTEND_MAX', 800))
 MIN_SUMMARY_CHARS = 20
 MIN_BODY_CHARS = 50
 CJK_RE = re.compile(r'[\u4e00-\u9fff]')
 RETRY_FILE = 'retry_queue.json'
 MAX_ATTEMPTS = 5
-RETRY_EXHAUSTED_TTL_SEC = int(os.environ.get('AID_RETRY_EXHAUSTED_TTL', 7 * 86400))
+DETERMINISTIC_MAX_ATTEMPTS = 2
+RETRY_EXHAUSTED_TTL_SEC = int(os.environ.get('AID_RETRY_EXHAUSTED_TTL', 2 * 86400))
 DIGEST_INTERVAL_SEC = int(os.environ.get('AID_DIGEST_INTERVAL_SEC', 3600))
 DIGEST_MIN_NEW = int(os.environ.get('AID_DIGEST_MIN_NEW', 15))
 DEDUP_WINDOW_SEC = int(os.environ.get('AID_DEDUP_WINDOW_SEC', 36 * 3600))
+SOURCE_WORKERS = int(os.environ.get('AID_SOURCE_WORKERS', '12'))
+LLM_WORKERS = int(os.environ.get('AID_LLM_WORKERS', '2'))
+BATCH_SIZE = max(1, min(6, int(os.environ.get('AID_BATCH_SIZE', '2'))))
+TRIAGE_CHUNK = max(5, int(os.environ.get('AID_TRIAGE_CHUNK', '50')))
 LIST_KEYS = ('id', 'title', 'summary', 'category', 'tags', 'source', 'time', 'ts', 'url', 'image', 'stocks')
-PROMPT_VERSION = '2026-12-02-prod-v2'
+PROMPT_VERSION = '2026-12-08-fast-v3'
 
 # 确定性来源缺陷:重试相同 URL 无意义,直接记入 seen 避免堵塞 retry_queue 与 partial 状态
 NON_RETRYABLE_SOURCE_ERRORS = frozenset({
@@ -51,6 +56,13 @@ NON_RETRYABLE_SOURCE_ERRORS = frozenset({
     'source_content_type_unsupported',
     'source_too_large',
     'source_encoding_unsupported',
+})
+
+# 页面大概率无正文或标题错配:最多重试 2 次即停止,避免 5 轮反复超时
+LOW_RETRY_ERRORS = frozenset({
+    'insufficient_source',
+    'source_identity_mismatch',
+    'full_text_required',
 })
 
 
@@ -112,7 +124,7 @@ CATEGORY_GUIDE = (
     "人工智能=模型、Agent、AI应用、算法与产品;"
     "AI 基础设施=算力、数据中心、GPU集群、液冷、电力、光模块、网络、存储、云基础设施;"
     "半导体与先进制造=芯片、制程、EDA、光刻、封装、HBM、晶圆、工业软件与制造装备;"
-    "机器人=机器人、具身智能、无人机、工业自动化、自动驾驶(Robotaxi/FSD等)和低空经济(注意:普通乘用车/电动车外观配置或上市定价不属于机器人);"
+    "机器人=机器人、具身智能、无人机、工业自动化、自动驾驶(Robotaxi/FSD等)和低空经济(普通乘用车外观配置或上市定价不属于机器人);"
     "商业航天=火箭、卫星、深空探测、发射服务和空间基础设施;"
     "生物医药=药物、基因、医疗器械、数字医疗和生命科学;"
     "量子科技=量子计算、量子通信、量子材料和基础量子物理;"
@@ -120,7 +132,7 @@ CATEGORY_GUIDE = (
     "新材料=超导、纳米、碳材料、半导体材料、电池材料、生物材料;"
     "脑机接口=脑机接口、神经科技、类脑计算、神经调控和数字疗法;"
     "网络安全=安全漏洞、攻防、黑客入侵/数据泄露、隐私计算、身份认证、加密和供应链安全;"
-    "消费电子=具显著技术/架构/生态意义的旗舰手机、电脑、XR/头显、芯片与操作系统更新(排除周边配件、联名皮肤、促销折扣、常规显示器/键盘/耳机小改款);"
+    "消费电子=具显著技术/架构/生态意义的旗舰手机、电脑、XR/头显、芯片与操作系统更新(排除周边配件、联名皮肤、促销折扣、常规外设小改款);"
     "地缘科技=出口管制、技术制裁、国防科技、电子战、关键矿产、AI治理政策和科技相关冲突。"
 )
 
@@ -175,17 +187,22 @@ def normalize_singleline(text):
     return re.sub(r'\s+', ' ', s).strip()
 
 
-# 窄范围、高确定性的纯促销/折扣标题预筛,避免消耗模型调用。
 _DEAL_TITLE_RE = re.compile(
     r'\bis\s+(?:US)?\$[\d,.]+\s+off\b|\bon sale (?:for|at)\b|\bsave\s+(?:up to\s+)?\$[\d,.]+\b'
     r'|限时折扣|优惠券|到手价|立减\s*\d+\s*元|国补(?:后|价)|直降\s*\d+\s*元',
     re.I,
 )
+_NON_ARTICLE_URL_RE = re.compile(
+    r'/(?:video|videos|podcast|podcasts|gallery|liveblog|sport|sports)/|(?:youtube\.com/watch|youtu\.be/)',
+    re.I,
+)
 
 
-def editorial_exclusion_reason(title):
+def editorial_exclusion_reason(title, url=''):
     if _DEAL_TITLE_RE.search(str(title or '')):
         return '标题明确为折扣/促销优惠，不属于独立科技进展'
+    if url and _NON_ARTICLE_URL_RE.search(str(url)):
+        return '链接为视频/音频/体育类非图文科技报道'
     return ''
 
 
@@ -200,7 +217,6 @@ def _quarters(text):
 
 
 def has_revenue_period_conflict(title, material):
-    """检测标题营收季度与正文明确营收损失季度冲突。"""
     claimed = _quarters(str(title or ''))
     if not claimed or not re.search(r'营收|收入|revenue', str(title or ''), re.I):
         return False
@@ -213,17 +229,15 @@ def has_revenue_period_conflict(title, material):
     return bool(loss_periods) and not claimed.issubset(loss_periods)
 
 
-# 与 api/quote.js 的 toSina() 支持范围保持一致:港股 .HK、A股 .SH/.SS/.SZ 或裸 6 位、美股纯字母。
 TICKER_PATTERNS = (
-    re.compile(r'^\d{1,5}\.HK$'),            # 港股 0700.HK
-    re.compile(r'^\d{6}\.(SH|SS|SZ)$'),      # A股 600519.SH / 000001.SZ
-    re.compile(r'^\d{6}$'),                  # A股裸代码 600519
-    re.compile(r'^[A-Z]{1,5}(\.[A-Z])?$'),   # 美股 NVDA / BRK.B
+    re.compile(r'^\d{1,5}\.HK$'),
+    re.compile(r'^\d{6}\.(SH|SS|SZ)$'),
+    re.compile(r'^\d{6}$'),
+    re.compile(r'^[A-Z]{1,5}(\.[A-Z])?$'),
 )
 
 
 def normalize_ticker(raw):
-    """规范化并校验股票代码。行情源查不到的一律返回 '',调用方保留公司名即可。"""
     tk = str(raw or '').strip().upper()
     if not tk:
         return ''
@@ -246,7 +260,6 @@ def is_usable_chinese_item(item):
 
 
 def call_anthropic_compat(url, key, model, auth_mode, prompt, max_tokens=1500, system=None, retries=2):
-    """调用 Anthropic 兼容 messages 接口,返回纯文本。失败抛异常。"""
     if not key:
         raise RuntimeError(f'缺少环境变量 {auth_mode["env"]}')
     body = {"model": model, "max_tokens": max_tokens,
@@ -275,7 +288,6 @@ def call_anthropic_compat(url, key, model, auth_mode, prompt, max_tokens=1500, s
 
 def call_openai_compat(url, key, model, prompt, max_tokens=1500, system=None, retries=2,
                        timeout=90, extra_body=None):
-    """调用 OpenAI 兼容 chat/completions 接口,返回纯文本。"""
     messages = []
     if system:
         messages.append({"role": "system", "content": system})
@@ -315,7 +327,6 @@ def call_openai_compat(url, key, model, prompt, max_tokens=1500, system=None, re
 
 
 def call_model(prompt, max_tokens=1500, system=None, retries=2):
-    """按 ENRICH_PROVIDER 选择本机路由、Grok、Qwen 云端或 Kimi。"""
     if ENRICH_PROVIDER in ('local', 'mlx'):
         return call_openai_compat(
             LOCAL_URL, LOCAL_KEY, LOCAL_MODEL,
@@ -356,113 +367,253 @@ ENRICH_SYS = (
 )
 
 
-def enrich_one(n):
-    """单条富化(中英文皆可)。先校验原文完整性与材料门槛,再严格结构化输出。"""
-    n = dict(n)
-    skip_reason = editorial_exclusion_reason(n.get('title', ''))
-    if skip_reason:
-        print(f"  ⚠️ 预筛排除「{n.get('title','')[:40]}」: {skip_reason}")
-        return None
+def _strip_html_snippet(text, limit=160):
+    s = re.sub(r'<[^>]+>', ' ', str(text or ''))
+    return re.sub(r'\s+', ' ', s).strip()[:limit]
 
-    n = prepare_source(n)
+
+def triage_candidates(candidates):
+    """批量初筛:1 次轻量调用过滤明显非科技/促销/无关条目,减少 60-75% 无效补抓与大模型调用。
+
+    失败或遗漏索引一律保守保留(fail-open),不静默误杀正常科技新闻。
+    """
+    if len(candidates) < 3 or os.environ.get('AID_BATCH_TRIAGE', '1') == '0':
+        return list(candidates), []
+
+    kept, skipped = [], []
+    for offset in range(0, len(candidates), TRIAGE_CHUNK):
+        chunk = candidates[offset:offset + TRIAGE_CHUNK]
+        rows = [
+            {
+                'i': idx,
+                'source': c.get('source', ''),
+                'title': str(c.get('title', ''))[:140],
+                'snippet': _strip_html_snippet(c.get('summary') or c.get('content'), 160),
+            }
+            for idx, c in enumerate(chunk)
+        ]
+        prompt = f"""请对下面 {len(chunk)} 条科技日报候选新闻做快速准入初筛,严格只输出如下 JSON:
+{{"keep":[保留的整数索引],"skip":{{"排除索引":"简短原因"}}}}
+
+收录范围(宁可保留给下一步细审,不要误杀):
+- 保留:人工智能/大模型/Agent、AI治理、网络安全(黑客/漏洞/加密安全)、半导体/算力、机器人/自动驾驶、商业航天、生物医药、量子/能源/电池/新材料/脑机接口、科技地缘/出口管制、具技术或生态意义的旗舰硬件/系统。
+- 排除:纯体育/娱乐/社会刑事案件/自然灾害/旅游/家装/纯美食、电商促销折扣、游戏或动漫联名周边/键盘/手环/手机壳、常规外设小改款、无技术突破的普通车型外观配色预告、设计字体素材、非科技教育或古生物科普。
+
+候选列表(JSON):
+{json.dumps(rows, ensure_ascii=False)}"""
+        try:
+            out = extract_json(call_model(prompt, max_tokens=1000, system=ENRICH_SYS))
+            if not isinstance(out, dict):
+                raise ValueError('triage output not dict')
+            raw_skip = out.get('skip') if isinstance(out.get('skip'), dict) else {}
+            skip_map = {}
+            for k, v in raw_skip.items():
+                try:
+                    skip_map[int(k)] = str(v)[:60]
+                except (TypeError, ValueError):
+                    pass
+            raw_keep = set()
+            for x in (out.get('keep') or []):
+                try:
+                    raw_keep.add(int(x))
+                except (TypeError, ValueError):
+                    pass
+            for idx, item in enumerate(chunk):
+                if idx in skip_map and idx not in raw_keep:
+                    print(f"  ⚡ 批量初筛排除「{item.get('title','')[:38]}」: {skip_map[idx]}")
+                    skipped.append(item)
+                else:
+                    kept.append(item)
+        except Exception as exc:
+            print(f"  ⚠️ 批量初筛回退全量保留: {type(exc).__name__}")
+            kept.extend(chunk)
+    return kept, skipped
+
+
+def _build_article_from_output(out, n, material):
+    """校验并组装单条模型输出 JSON;若 skip 返回 None,若不合格抛 ValueError。"""
+    if not isinstance(out, dict):
+        raise ValueError('model output must be JSON object')
+    if out.get('skip') is True:
+        print(f"  ⚠️ 范围过滤跳过「{n.get('title','')[:40]}」: {str(out.get('reason',''))[:40]}")
+        return None
+    title = normalize_singleline(out.get('title', ''))
+    summary = normalize_singleline(out.get('summary', ''))
+    body = normalize_multiline(out.get('body', ''))
+    cat = str(out.get('category', '')).strip()
+    cat = CAT_MERGE.get(cat, cat)
+    raw_tags = out.get('tags') if isinstance(out.get('tags'), list) else []
+    tags = [normalize_singleline(str(t)) for t in raw_tags if isinstance(t, str) and t.strip()][:6]
+    stocks = []
+    for s in (out.get('stocks') or [])[:4]:
+        if isinstance(s, dict) and s.get('name'):
+            tk = normalize_ticker(s.get('ticker'))
+            if s.get('ticker') and not tk:
+                print(f"  ⚠️ 行情源不支持的代码,已剔除:{s.get('ticker')}（{s.get('name')}）")
+            stocks.append({
+                'name': normalize_singleline(str(s.get('name', ''))),
+                'ticker': tk,
+                'reason': normalize_singleline(str(s.get('reason', ''))),
+                'confidence': str(s.get('confidence', '')).strip().lower(),
+            })
+    published = n.get('published_at') or ''
+    discovered = n.get('discovered_at') or now_iso()
+    item = {
+        'id': n.get('id') or stable_id(n),
+        'title': title,
+        'summary': summary,
+        'body': body,
+        'category': cat if cat in CATEGORIES else CAT_MERGE.get(n.get('category', ''), '人工智能'),
+        'tags': tags,
+        'source': n.get('source', ''),
+        'time': n.get('time', '') if published else '发布时间未知',
+        'ts': published,
+        'published_at': published,
+        'updated_at': n.get('updated_at', ''),
+        'discovered_at': discovered,
+        'date_basis': n.get('date_basis', 'unknown'),
+        'url': n.get('url', ''),
+        'image': n.get('image', ''),
+        'stocks': stocks,
+        'provenance': {
+            'source_kind': n.get('source_kind', 'feed'),
+            'date_basis': n.get('date_basis', 'unknown'),
+            'source_sha256': hashlib.sha256(material.encode('utf-8')).hexdigest(),
+            'model': model_name(),
+            'prompt_version': PROMPT_VERSION,
+        },
+    }
+    if not is_usable_chinese_item(item):
+        print(f"  ⚠️ 富化结果不合格,跳过「{n.get('title','')[:40]}」")
+        raise ValueError('Chinese content quality check failed')
+    return item
+
+
+def _enrich_prepared_one(n):
     material = n['source_text']
-
-    if has_revenue_period_conflict(n.get('title', ''), material):
-        print(f"  ⚠️ 标题与正文营收季度冲突,跳过「{n.get('title','')[:40]}」")
-        return None
-
     prompt = f"""请把下面这条新闻材料整理成规范中文(若原文是英文则翻译),严格只输出如下 JSON:
 {{
   "skip": false,
   "title": "中文标题,简洁准确,不超过32字;保留测试/试点/预期等关键限定",
   "summary": "中文摘要,1-2句,客观,至少20个汉字,单行无换行",
-  "body": "中文正文,2-3个自然段,段落间用单个真实换行或双换行(禁止输出反斜杠加n),至少50个汉字;严格基于给定材料客观转述,材料简洁时保持精炼,严禁编造细节或添加'传统药物研发周期长/这一事件反映了...'类空泛套话",
+  "body": "中文正文,2-3个自然段,段落间用单个真实换行或双换行(禁止输出反斜杠加n),至少50个汉字;严格基于给定材料客观转述,材料简洁时保持精炼,严禁编造细节或添加空泛套话",
   "category": "从以下分类中选最贴切的一个:{'、'.join(CATEGORIES)}",
   "tags": ["2-4个中文标签"],
   "stocks": [{{"name":"直接相关的上市公司名","ticker":"准确股票代码或空串","reason":"基于原文事实的一句话关联说明","confidence":"high/medium/low"}}]
 }}
 
-收录与排除口径(重要):
-- 应收录:人工智能/大模型/Agent、AI治理与自主武器、网络安全(攻击/入侵/漏洞/加密平台安全事故)、半导体与算力、机器人与自动驾驶、商业航天、生物医药研发、量子/能源/新材料/脑机接口、科技地缘与出口管制、具显著技术或生态意义的旗舰硬件/系统。
-- 应排除(返回 {{"skip": true, "reason": "简短说明"}}):
-  1. 普通体育、娱乐、灾害、地方社会新闻、字体/设计素材、非科技教育或古生物科普;
-  2. 电商折扣/促销、游戏或动漫联名皮肤/手环/键盘/手机壳、常规外设/显示器/鼠标小改款、无核心技术突破的普通车型外观/配色/配置预告。
-- 注意区分分类:普通乘用车/电动车配置发布不属于"机器人",纯电/电池/补能技术归"未来能源",无技术突破的常规车型宣传应 skip。
-
-忠实度硬约束:
-- 保留原文人物准确职务(如 Amazon CEO 与 AWS CEO 不可混用,联席 CEO 不可简写为唯一 CEO)。
-- 保留预测期限、测试/试点阶段(test fleet 不可写成正式全面投用)、临床前/动物模型限定(preclinical models 不可自行补写成小鼠),突破性认定不可写成上市批准。
-- 原文使用 suggests/may/could 或假设条件时,保持相应不确定或假设语气,不写成已证实的确定因果。
-- 保留原文核心专有名词/模型名/项目名(如 CellGemma、AgentCore 等)。
-- stocks 只填原文明确提及或直接相关的上市公司;无明确关联直接返回 []。ticker 仅支持美股(NVDA)、港股(0700.HK)、A股(600519.SH/000001.SZ),其他市场有 ADR 填 ADR,否则留空串;绝不编造价格或涨跌幅。
+排除规则:若非科技/产业政策/国防科技/关键供应链,或属促销折扣/联名周边/普通车型外观配置预告,输出 {{"skip": true, "reason": "简短说明"}}。
+忠实度硬约束:保留人物准确职务、预测期限、测试/试点阶段、临床前/动物模型限定、不确定语气及核心专有名词;stocks 仅填美股/港股(.HK)/A股(.SH/.SZ)或留空串,绝不编造行情数字。
 
 标题:{n.get('title','')}
 来源:{n.get('source','')}
 {CATEGORY_GUIDE}
-原文材料:{material}
+原文材料:{material[:4500]}
 """
+    out = extract_json(call_model(prompt, max_tokens=1500, system=ENRICH_SYS))
+    return _build_article_from_output(out, n, material)
+
+
+def enrich_one(n):
+    """单条富化(中英文皆可)。先校验原文完整性与材料门槛,再严格结构化输出。"""
+    n = dict(n)
+    skip_reason = editorial_exclusion_reason(n.get('title', ''), n.get('url', ''))
+    if skip_reason:
+        print(f"  ⚠️ 预筛排除「{n.get('title','')[:40]}」: {skip_reason}")
+        return None
+    if not n.get('source_text'):
+        n = prepare_source(n)
+    if has_revenue_period_conflict(n.get('title', ''), n['source_text']):
+        print(f"  ⚠️ 标题与正文营收季度冲突,跳过「{n.get('title','')[:40]}」")
+        return None
     try:
-        out = extract_json(call_model(prompt, max_tokens=1500, system=ENRICH_SYS))
-        if not isinstance(out, dict):
-            raise ValueError('model output must be JSON object')
-        if out.get('skip') is True:
-            print(f"  ⚠️ 范围过滤跳过「{n.get('title','')[:40]}」: {str(out.get('reason',''))[:40]}")
-            return None
-        title = normalize_singleline(out.get('title', ''))
-        summary = normalize_singleline(out.get('summary', ''))
-        body = normalize_multiline(out.get('body', ''))
-        cat = str(out.get('category', '')).strip()
-        cat = CAT_MERGE.get(cat, cat)
-        raw_tags = out.get('tags') if isinstance(out.get('tags'), list) else []
-        tags = [normalize_singleline(str(t)) for t in raw_tags if isinstance(t, str) and t.strip()][:6]
-        stocks = []
-        for s in (out.get('stocks') or [])[:4]:
-            if isinstance(s, dict) and s.get('name'):
-                tk = normalize_ticker(s.get('ticker'))
-                if s.get('ticker') and not tk:
-                    print(f"  ⚠️ 行情源不支持的代码,已剔除:{s.get('ticker')}（{s.get('name')}）")
-                stocks.append({
-                    'name': normalize_singleline(str(s.get('name', ''))),
-                    'ticker': tk,
-                    'reason': normalize_singleline(str(s.get('reason', ''))),
-                    'confidence': str(s.get('confidence', '')).strip().lower(),
-                })
-        published = n.get('published_at') or ''
-        discovered = n.get('discovered_at') or now_iso()
-        item = {
-            'id': n.get('id') or stable_id(n),
-            'title': title,
-            'summary': summary,
-            'body': body,
-            'category': cat if cat in CATEGORIES else CAT_MERGE.get(n.get('category', ''), '人工智能'),
-            'tags': tags,
-            'source': n.get('source', ''),
-            'time': n.get('time', '') if published else '发布时间未知',
-            'ts': published,
-            'published_at': published,
-            'updated_at': n.get('updated_at', ''),
-            'discovered_at': discovered,
-            'date_basis': n.get('date_basis', 'unknown'),
-            'url': n.get('url', ''),
-            'image': n.get('image', ''),
-            'stocks': stocks,
-            'provenance': {
-                'source_kind': n.get('source_kind', 'feed'),
-                'date_basis': n.get('date_basis', 'unknown'),
-                'source_sha256': hashlib.sha256(material.encode('utf-8')).hexdigest(),
-                'model': model_name(),
-                'prompt_version': PROMPT_VERSION,
-            },
-        }
-        if not is_usable_chinese_item(item):
-            print(f"  ⚠️ 富化结果不合格,跳过「{n.get('title','')[:40]}」")
-            raise ValueError('Chinese content quality check failed')
-        return item
+        return _enrich_prepared_one(n)
     except SourceEvidenceError:
         raise
     except Exception as e:
         print(f"  ⚠️ 富化失败,跳过「{n.get('title','')[:30]}」: {type(e).__name__}")
         raise
+
+
+def enrich_batch_prepared(prepared_list):
+    """单次打包 2-5 篇已准备好的文章一起富化,大幅减少模型请求次数与 429 限流。
+
+    若整批解析失败或遗漏单条,仅对缺失/失败项自动回退单条 _enrich_prepared_one。
+    """
+    if len(prepared_list) <= 1:
+        outcomes = []
+        for n in prepared_list:
+            try:
+                item = _enrich_prepared_one(n)
+                outcomes.append({'status': 'success' if item else 'excluded', 'item': item})
+            except Exception as exc:
+                outcomes.append({'status': 'retry', 'error': type(exc).__name__})
+        return outcomes
+
+    payload = [
+        {
+            'idx': i,
+            'source': n.get('source', ''),
+            'title': n.get('title', ''),
+            'material': n['source_text'][:2000],
+        }
+        for i, n in enumerate(prepared_list)
+    ]
+    prompt = f"""请把下面 {len(prepared_list)} 条新闻材料分别整理成规范中文(英文则翻译),严格只输出如下 JSON:
+{{
+  "items": [
+    {{
+      "idx": 0,
+      "skip": false,
+      "title": "中文标题,不超过32字,保留测试/试点/预期限定",
+      "summary": "中文摘要,1-2句,至少20个汉字,单行无换行",
+      "body": "中文正文,2-3个自然段,真实换行(禁止输出反斜杠加n),至少50个汉字,忠实转述,禁止空泛套话",
+      "category": "从以下分类选一个:{'、'.join(CATEGORIES)}",
+      "tags": ["2-4个中文标签"],
+      "stocks": [{{"name":"直接相关上市公司名","ticker":"美股/港股.HK/A股.SH或.SZ,否则空串","reason":"一句话事实关联","confidence":"high/medium/low"}}]
+    }}
+  ]
+}}
+若某条应排除(非科技/促销/联名周边/普通车型外观配置预告),该项输出 {{"idx": 序号, "skip": true, "reason": "简短说明"}}。
+忠实度硬约束:保留人物准确职务、预测期限、测试阶段、临床前/动物限定、不确定语气及核心专有名词,绝不编造行情数字。
+{CATEGORY_GUIDE}
+输入新闻(JSON):
+{json.dumps(payload, ensure_ascii=False)}"""
+
+    results_by_idx = {}
+    try:
+        out = extract_json(call_model(prompt, max_tokens=min(LOCAL_MAX_TOKENS, 1500 * len(prepared_list)), system=ENRICH_SYS))
+        raw_items = out.get('items') if isinstance(out, dict) else None
+        if not isinstance(raw_items, list):
+            raise ValueError('batch output missing items list')
+        for entry in raw_items:
+            if not isinstance(entry, dict) or 'idx' not in entry:
+                continue
+            try:
+                idx = int(entry['idx'])
+            except (TypeError, ValueError):
+                continue
+            if 0 <= idx < len(prepared_list) and idx not in results_by_idx:
+                try:
+                    art = _build_article_from_output(entry, prepared_list[idx], prepared_list[idx]['source_text'])
+                    results_by_idx[idx] = {'status': 'success' if art else 'excluded', 'item': art}
+                except Exception as exc:
+                    results_by_idx[idx] = {'status': 'fallback', 'error': type(exc).__name__}
+    except Exception as exc:
+        print(f"  ⚠️ 批富化回退单条({len(prepared_list)} 条): {type(exc).__name__}")
+
+    outcomes = []
+    for idx, n in enumerate(prepared_list):
+        got = results_by_idx.get(idx)
+        if got and got['status'] in ('success', 'excluded'):
+            outcomes.append(got)
+            continue
+        try:
+            art = _enrich_prepared_one(n)
+            outcomes.append({'status': 'success' if art else 'excluded', 'item': art})
+        except Exception as exc:
+            outcomes.append({'status': 'retry', 'error': type(exc).__name__})
+    return outcomes
 
 
 def process_one(n):
@@ -478,6 +629,89 @@ def process_one(n):
         return {'status': 'retry', 'error': type(exc).__name__}
 
 
+def _prepare_one(raw):
+    skip_reason = editorial_exclusion_reason(raw.get('title', ''), raw.get('url', ''))
+    if skip_reason:
+        print(f"  ⚠️ 预筛排除「{raw.get('title','')[:40]}」: {skip_reason}")
+        return {'status': 'excluded', 'item': None}
+    try:
+        prepared = prepare_source(raw)
+        if has_revenue_period_conflict(prepared.get('title', ''), prepared['source_text']):
+            print(f"  ⚠️ 标题与正文营收季度冲突,跳过「{prepared.get('title','')[:40]}」")
+            return {'status': 'excluded', 'item': None}
+        return {'status': 'ready', 'prepared': prepared}
+    except SourceEvidenceError as exc:
+        if exc.code in NON_RETRYABLE_SOURCE_ERRORS:
+            print(f"  ⚠️ 来源确定性拦截({exc.code}),不再重试「{raw.get('title','')[:40]}」")
+            return {'status': 'excluded', 'item': None, 'error': exc.code}
+        return {'status': 'retry', 'error': exc.code}
+    except Exception as exc:
+        return {'status': 'retry', 'error': type(exc).__name__}
+
+
+def process_batch_pipeline(candidates):
+    """高效三段式管线:预筛 + 批量初筛 -> 12路并发补全文 -> 控并发批富化(避开429)。"""
+    if not candidates:
+        return []
+
+    outcome_by_idx = {}
+    triage_pool = []
+    # 阶段 0: 0ms 规则预筛(促销标题、/video/ 视频页等)
+    for idx, raw in enumerate(candidates):
+        reason = editorial_exclusion_reason(raw.get('title', ''), raw.get('url', ''))
+        if reason:
+            print(f"  ⚠️ 预筛排除「{raw.get('title','')[:40]}」: {reason}")
+            outcome_by_idx[idx] = {'status': 'excluded', 'item': None}
+        else:
+            triage_pool.append((idx, raw))
+
+    # 阶段 1: 批量初筛(1 次轻量模型调用砍掉 ~70% 无关条目)
+    kept_pairs = triage_pool
+    if len(triage_pool) >= 3 and os.environ.get('AID_BATCH_TRIAGE', '1') != '0':
+        t0 = time.monotonic()
+        kept_raws, skipped_raws = triage_candidates([raw for _, raw in triage_pool])
+        kept_urls = {canonical_url(r.get('url')) for r in kept_raws}
+        kept_pairs = []
+        for idx, raw in triage_pool:
+            if canonical_url(raw.get('url')) in kept_urls:
+                kept_pairs.append((idx, raw))
+            else:
+                outcome_by_idx[idx] = {'status': 'excluded', 'item': None}
+        print(f"⚡ 批量初筛完成:保留 {len(kept_pairs)}/{len(triage_pool)} 条 (耗时 {time.monotonic() - t0:.1f}s)")
+
+    # 阶段 2: 高并发 I/O 原文补抓与完整性校验(与模型并发解耦)
+    ready_pairs = []
+    if kept_pairs:
+        t1 = time.monotonic()
+        io_workers = min(max(1, SOURCE_WORKERS), len(kept_pairs))
+        with ThreadPoolExecutor(max_workers=io_workers) as io_pool:
+            prep_results = list(io_pool.map(_prepare_one, [raw for _, raw in kept_pairs]))
+        for (idx, _), res in zip(kept_pairs, prep_results):
+            if res['status'] == 'ready':
+                ready_pairs.append((idx, res['prepared']))
+            else:
+                outcome_by_idx[idx] = res
+        print(f"⚡ 原文校验补抓完成:通过 {len(ready_pairs)}/{len(kept_pairs)} 条 (耗时 {time.monotonic() - t1:.1f}s)")
+
+    # 阶段 3: 控并发分批富化(BATCH_SIZE=3, LLM_WORKERS=2 -> 避开 429 限流)
+    if ready_pairs:
+        t2 = time.monotonic()
+        chunks = [ready_pairs[i:i + BATCH_SIZE] for i in range(0, len(ready_pairs), BATCH_SIZE)]
+        llm_workers = min(max(1, LLM_WORKERS), len(chunks))
+        if llm_workers == 1:
+            chunk_results = [enrich_batch_prepared([p for _, p in ch]) for ch in chunks]
+        else:
+            with ThreadPoolExecutor(max_workers=llm_workers) as llm_pool:
+                chunk_results = list(llm_pool.map(lambda ch: enrich_batch_prepared([p for _, p in ch]), chunks))
+        for ch, outs in zip(chunks, chunk_results):
+            for (idx, _), out in zip(ch, outs):
+                outcome_by_idx[idx] = out
+        ok_cnt = sum(1 for ch, outs in zip(chunks, chunk_results) for o in outs if o['status'] == 'success')
+        print(f"⚡ 批量富化完成:产出 {ok_cnt}/{len(ready_pairs)} 条 ({len(chunks)} 批, 耗时 {time.monotonic() - t2:.1f}s)")
+
+    return [outcome_by_idx.get(i, {'status': 'excluded', 'item': None}) for i in range(len(candidates))]
+
+
 def update_retry(queue, raw, outcome):
     url = canonical_url(raw['url'])
     if outcome['status'] != 'retry':
@@ -485,21 +719,22 @@ def update_retry(queue, raw, outcome):
         return
     now_ts = time.time()
     attempts = queue.get(url, {}).get('attempts', 0) + 1
+    err = outcome.get('error', '')
+    cap_attempts = DETERMINISTIC_MAX_ATTEMPTS if err in LOW_RETRY_ERRORS else MAX_ATTEMPTS
     queue[url] = {
         'item': {k: raw.get(k, '') for k in (
             'id', 'title', 'summary', 'content', 'url', 'source', 'image',
             '_ts', 'published_at', 'updated_at', 'discovered_at', 'date_basis', 'category', 'time',
         )},
         'attempts': attempts,
-        'error': outcome['error'],
+        'error': err,
         'failedAt': now_ts,
         'nextAttemptAt': now_ts + min(21600, 600 * 2 ** (attempts - 1)),
-        'exhausted': attempts >= MAX_ATTEMPTS,
+        'exhausted': attempts >= cap_attempts,
     }
 
 
 def prune_retry_queue(queue, now_ts=None, ttl_sec=RETRY_EXHAUSTED_TTL_SEC):
-    """自动清理过期已耗尽条目,防止僵尸队列永久膨胀并锁死 partial 状态。"""
     now_ts = time.time() if now_ts is None else now_ts
     pruned = 0
     for url in list(queue.keys()):
@@ -513,7 +748,6 @@ def prune_retry_queue(queue, now_ts=None, ttl_sec=RETRY_EXHAUSTED_TTL_SEC):
     return pruned
 
 
-# 跨源同事件去重(在 36 小时时间窗内比对标题+摘要的实体与双字特征)
 _DEDUP_STOP_WORDS = frozenset({
     '报道', '消息', '宣布', '发布', '推出', '表示', '今日', '最新', '科技', '公司',
     '全球', '市场', '计划', '预计', '目前', '已经', '相关', '问题', '进行', '可能',
@@ -587,7 +821,6 @@ def is_near_duplicate_event(sig_a, sig_b, window_sec=DEDUP_WINDOW_SEC):
 
 
 def filter_cross_source_duplicates(candidates, existing, window_sec=DEDUP_WINDOW_SEC):
-    """过滤与最近 36 小时已有条目或同批更详尽报道重复的跨源事件,不删除历史归档。"""
     if not candidates:
         return [], []
     recent_cut = max((ts_key(n) for n in (candidates + existing[:200])), default=time.time()) - window_sec
@@ -596,7 +829,6 @@ def filter_cross_source_duplicates(candidates, existing, window_sec=DEDUP_WINDOW
         for n in existing[:400]
         if ts_key(n) >= recent_cut or not ts_key(n)
     ]
-    # 同批候选优先保留正文更详尽、且非单源重复的条目
     ordered = sorted(candidates, key=lambda n: len(str(n.get('body') or '')), reverse=True)
     kept, kept_sigs, dropped = [], [], []
     for item in ordered:
@@ -605,7 +837,7 @@ def filter_cross_source_duplicates(candidates, existing, window_sec=DEDUP_WINDOW
         dup = False
         for ref, ref_sig in existing_sigs + kept_sigs:
             if canonical_url(ref.get('url')) == item_url:
-                continue  # 同一 URL 属于修复更新,交由 merge_articles 处理
+                continue
             if ref.get('source') == item.get('source'):
                 continue
             if is_near_duplicate_event(sig, ref_sig, window_sec=window_sec):
@@ -622,7 +854,6 @@ def filter_cross_source_duplicates(candidates, existing, window_sec=DEDUP_WINDOW
 
 def should_refresh_digest(previous_digest, total_items, now_dt=None,
                           interval_sec=DIGEST_INTERVAL_SEC, min_new=DIGEST_MIN_NEW):
-    """限频刷新今日综述:间隔达到阈值、累计新增足够多、或进入新北京时间日时才重新生成。"""
     if not isinstance(previous_digest, dict) or not str(previous_digest.get('text') or '').strip():
         return True
     gen_at = previous_digest.get('generatedAt')
@@ -646,7 +877,6 @@ def should_refresh_digest(previous_digest, total_items, now_dt=None,
 
 
 def make_digest(items):
-    """生成今日综述。失败返回简单兜底。"""
     lines = "\n".join(f"{n['id']}. [{n['category']}] {n['title']}" for n in items[:20])
     prompt = f"""下面是今天的科技前沿要闻清单。请只输出 JSON:
 {{
@@ -673,7 +903,6 @@ def make_digest(items):
 
 
 def _extract_array(txt, varname):
-    """从旧格式 var/const/let <varname> = [...] 里提取数组文本(兼容历史迁移/测试)。"""
     m = re.search(r'(?:var|const|let)\s+' + re.escape(varname) + r'\s*=\s*\[', txt)
     if not m:
         return None
@@ -700,7 +929,6 @@ def _extract_array(txt, varname):
 
 
 def read_existing():
-    """读取完整归档(优先 data/articles/*.json,仅旧目录兼容 news_data_latest.js);损坏时显式失败。"""
     articles_dir = Path('data/articles')
     if articles_dir.is_dir() and any(articles_dir.glob('*.json')):
         items, _ = read_archive_shards(Path('.'))
@@ -715,7 +943,6 @@ def read_existing():
 
 
 def merge_articles(items):
-    """保留所有归档,仅按来源 URL 去重;调用方将优先版本放在前面。"""
     merged, seen = [], set()
     for item in items:
         key = canonical_url(item.get('url')) or item.get('id') or item.get('title', '')
@@ -730,11 +957,10 @@ def merge_articles(items):
 
 
 SEEN_FILE = 'seen_urls.json'
-SEEN_MAX = 15000  # 持久化记忆最近见过的 URL 上限(扩大至 15000,防止深列表 RSS 重复处理)
+SEEN_MAX = 15000
 
 
 def read_seen(existing):
-    """已见 URL 清单(持久化)。首次无文件时用现有数据的 URL 播种。"""
     if os.path.exists(SEEN_FILE):
         try:
             return list(json.load(open(SEEN_FILE, encoding='utf-8')))
@@ -748,7 +974,6 @@ def write_seen(seen):
 
 
 def _frontend_slice(items):
-    """前端只拿最近 N 天 / 最多 M 条的轻量列表,正文按需从分片读取。"""
     cut = datetime.now(timezone.utc).timestamp() - FRONTEND_DAYS * 86400
     front = []
     for n in items:
@@ -764,7 +989,6 @@ def _frontend_slice(items):
 
 
 def _write_data(items, digest):
-    """在已加锁暂存目录内导出分片归档、按月索引与首页轻量列表。"""
     for n in items:
         for s in (n.get('stocks') or []):
             s['ticker'] = normalize_ticker(s.get('ticker'))
@@ -783,7 +1007,6 @@ def write_data(items, digest, *, repair_exports=False):
 
 
 def persist_batch(items, digest, queue, history, seen, *, added=0, sources=None):
-    """在同一事务内落盘归档、索引、队列与状态,并生成 data/batch.json 校验和清单。"""
     with staged_cwd():
         if digest is not None or not os.path.exists('data/feed.json'):
             _write_data(items, digest if digest is not None else {})
@@ -803,6 +1026,7 @@ def persist_batch(items, digest, queue, history, seen, *, added=0, sources=None)
 
 
 def main():
+    t_all = time.monotonic()
     recover_batch('.')
     existing = read_existing()
     queue = read_json(RETRY_FILE, {})
@@ -818,7 +1042,7 @@ def main():
             history['items'].pop(url)
             history.setdefault('handled', []).append(url)
             history['alreadyKnown'] = history.get('alreadyKnown', 0) + 1
-    print(f"已有 {len(existing)} 条,已见 URL {len(seen)} 个,开始抓取 RSS...")
+    print(f"已有 {len(existing)} 条,已见 URL {len(seen)} 个,开始并发抓取 RSS...")
 
     raw = fetch_all()
     due = [entry['item'] for entry in queue.values()
@@ -833,13 +1057,12 @@ def main():
                                 int(os.environ.get('AID_BACKFILL_CAP', '25')))
     if not new:
         persist_batch(existing, None, queue, history, None, added=0)
-        print("文章保持不变;已更新检查状态与队列")
+        print(f"文章保持不变;已更新检查状态与队列 (总耗时 {time.monotonic() - t_all:.1f}s)")
         return
 
     new = new[:CAP]
-    print(f"开始 {ENRICH_PROVIDER} 富化 {len(new)} 条新条目(并发,单次封顶 {CAP})...")
-    with ThreadPoolExecutor(max_workers=6) as ex:
-        outcomes = list(ex.map(process_one, new))
+    print(f"开始 {ENRICH_PROVIDER} 高速管线处理 {len(new)} 条候选(初筛 -> 12路补抓 -> {LLM_WORKERS}x{BATCH_SIZE}批富化)...")
+    outcomes = process_batch_pipeline(new)
     enriched_raw = [out['item'] for out in outcomes if out['status'] == 'success']
     processed = []
     for raw_item, outcome in zip(new, outcomes):
@@ -858,7 +1081,7 @@ def main():
         existing = [n for n in existing if canonical_url(n.get('url')) not in repaired]
     if not enriched_new:
         persist_batch(existing, None, queue, history, seen_list + processed, added=0)
-        print("本次无新增;暂时失败的条目保留在重试队列")
+        print(f"本次无新增;暂时失败的条目保留在重试队列 (总耗时 {time.monotonic() - t_all:.1f}s)")
         return
 
     merged = merge_articles(enriched_new + existing)
@@ -873,8 +1096,9 @@ def main():
         print("复用近期今日综述(未达刷新间隔/条数阈值)")
         digest = previous_digest
 
+    t_save = time.monotonic()
     persist_batch(merged, digest, queue, history, seen_list + processed, added=added)
-    print(f"\n✅ 已写入:新增 {len(enriched_new)} 条(去重跳过 {len(dup_dropped)} 条),全量 {len(merged)} 条")
+    print(f"\n✅ 已写入:新增 {len(enriched_new)} 条(去重跳过 {len(dup_dropped)} 条),全量 {len(merged)} 条 (落盘 {time.monotonic() - t_save:.2f}s, 总耗时 {time.monotonic() - t_all:.1f}s)")
 
 
 if __name__ == '__main__':

@@ -1,28 +1,31 @@
 #!/usr/bin/env python3
 """
-RSS 抓取(免费、无配额、无 key)。解析国际/中文科技媒体 RSS/Atom,返回新闻列表。
+RSS 抓取(免费、无配额、无 key)。支持多源并发抓取与 HTTP 304 条件缓存。
 仅用标准库。供 enrich_news.py 调用(再交给配置的模型翻译富化)。
 """
 
-import os
-import re
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from datetime import datetime, timezone
 import gzip
 import html
-import json
-from copy import deepcopy
-import urllib.request
-import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
 from html.parser import HTMLParser
+import json
+import os
+from pathlib import Path
+import re
+import threading
+import time
+import urllib.error
+import urllib.request
 from urllib.parse import urljoin, urlsplit
+import xml.etree.ElementTree as ET
 
 from source_evidence import is_hacker_news, parse_date
 
 # RSS 源: (source 名, URL, 默认分类兜底[, 单源条数上限])。
-# 真正分类由模型判定。已移除长期 404/403/反爬的 AIHOT精选、The Robot Report、36氪，
-# 替换为 OpenAI/DeepMind/HuggingFace 官方源、TechXplore/Robotics&Automation 机器人源、极客公园。
 FEEDS = [
-    # 一手 AI 研究与官方动态(替代失效的 AIHOT精选)
+    # 一手 AI 研究与官方动态
     ("OpenAI Blog", "https://openai.com/news/rss.xml", "人工智能", 5),
     ("DeepMind Blog", "https://deepmind.google/blog/rss.xml", "人工智能", 5),
     ("HuggingFace Blog", "https://huggingface.co/blog/feed.xml", "人工智能", 5),
@@ -37,11 +40,11 @@ FEEDS = [
     ("Tom's Hardware", "https://www.tomshardware.com/feeds/all", "半导体与先进制造", 15),
     ("IEEE Spectrum", "https://spectrum.ieee.org/feeds/feed.rss", "AI 基础设施", 15),
     ("SpaceNews", "https://spacenews.com/feed/", "商业航天", 15),
-    # 地缘科技 / 世界新闻(出口管制、国防科技、科技政策、关键资源等由模型精筛)
+    # 地缘科技 / 世界新闻
     ("BBC World", "https://feeds.bbci.co.uk/news/world/rss.xml", "地缘科技", 15),
     ("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", "地缘科技", 15),
     ("BBC中文", "https://feeds.bbci.co.uk/zhongwen/simp/rss.xml", "地缘科技", 15),
-    # 细分板块对口源(量子/机器人/能源/航天/生物; 替代 403 的 The Robot Report)
+    # 细分板块对口源(量子/机器人/能源/航天/生物)
     ("Quanta", "https://api.quantamagazine.org/feed/", "量子科技", 10),
     ("TechXplore Robotics", "https://techxplore.com/rss-feed/robotics-news/", "机器人", 10),
     ("Robotics & Automation News", "https://roboticsandautomationnews.com/feed/", "机器人", 10),
@@ -49,14 +52,25 @@ FEEDS = [
     ("Space.com", "https://www.space.com/feeds/all", "商业航天", 15),
     ("ScienceDaily", "https://www.sciencedaily.com/rss/top/science.xml", "新材料", 15),
     ("MedicalXpress", "https://medicalxpress.com/rss-feed/", "生物医药", 15),
-    # 中文源(替代反爬的 36氪,并适度收紧 IT之家单轮条数防刷屏)
+    # 中文源
     ("极客公园", "https://www.geekpark.net/rss", "人工智能", 10),
     ("量子位", "https://www.qbitai.com/feed", "人工智能", 10),
     ("IT之家", "https://www.ithome.com/rss/", "消费电子", 10),
 ]
 
-PER_FEED = 15        # 默认单源最多取多少条
-AIHOT_TAKE = 30      # 保留常量兼容旧测试
+PER_FEED = 15
+AIHOT_TAKE = 30
+FETCH_WORKERS = int(os.environ.get('AID_FETCH_WORKERS', '16'))
+FETCH_TIMEOUT = int(os.environ.get('AID_FETCH_TIMEOUT', '10'))
+_DOMAIN_LOCKS = {}
+_DOMAIN_LOCK_GUARD = threading.Lock()
+_DOMAIN_LAST_AT = {}
+_POLITE_GROUPS = {
+    'techxplore.com': ('sciencex', 1.2),
+    'medicalxpress.com': ('sciencex', 1.2),
+    'phys.org': ('sciencex', 1.2),
+}
+RSS_CACHE_FILE = os.environ.get('AID_RSS_CACHE', '.rss_cache.json')
 UA = os.environ.get("AID_USER_AGENT", "Mozilla/5.0 (compatible; qianxu-bot/1.0)")
 TAG_RE = re.compile(r"<[^>]+>")
 LAST_SOURCE_STATUS = []
@@ -158,7 +172,6 @@ def article_link(entry, base_url):
 
 
 def first_node(d, *names):
-    """Element 不能直接用 or 串联,无子节点的 Element 会被判为 False。"""
     for name in names:
         if name in d:
             return d[name]
@@ -190,7 +203,6 @@ IMG_EXT = ('.jpg', '.jpeg', '.png', '.webp', '.gif')
 
 
 def find_image(e, *html_texts):
-    """从条目里找一张配图:media:content/thumbnail、enclosure(image)、或正文首个 <img>。"""
     for c in e:
         t = strip_ns(c.tag)
         u = c.get('url') or c.get('href') or ''
@@ -207,21 +219,74 @@ def find_image(e, *html_texts):
     return ''
 
 
-def fetch_feed(source, url, default_cat, limit=PER_FEED):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/rss+xml, application/atom+xml, */*"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        raw_bytes = r.read()
-        if (getattr(r, 'headers', None) and (r.headers.get('Content-Encoding') or '').lower() == 'gzip') or raw_bytes[:2] == b'\x1f\x8b':
-            raw_bytes = gzip.decompress(raw_bytes)
-        xml = raw_bytes.decode('utf-8', 'replace').lstrip('\ufeff')
-        if re.match(r'\s*(?:<!doctype\s+html\b|<html\b)', xml, re.I):
-            raise FeedReturnedHTML('来源返回网页或验证页,不是 RSS')
-        # Some feeds contain bare ampersands or XML 1.0 control characters.
-        xml = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', xml)
-        xml = re.sub(r'&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[\da-fA-F]+;)', '&amp;', xml)
-        root = ET.fromstring(xml)
-        if strip_ns(root.tag).lower() == 'html':
-            raise FeedReturnedHTML('来源返回网页或验证页,不是 RSS')
+def _read_rss_cache(path=RSS_CACHE_FILE):
+    try:
+        data = json.loads(Path(path).read_text(encoding='utf-8'))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_rss_cache(cache, path=RSS_CACHE_FILE):
+    try:
+        p = Path(path)
+        tmp = p.with_suffix(p.suffix + '.tmp')
+        tmp.write_text(json.dumps(cache, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+        os.replace(tmp, p)
+    except OSError:
+        pass
+
+
+def _polite_wait(url):
+    host = (urlsplit(url).hostname or '').lower().removeprefix('www.')
+    spec = _POLITE_GROUPS.get(host)
+    if not spec:
+        return
+    group, gap = spec
+    with _DOMAIN_LOCK_GUARD:
+        lock = _DOMAIN_LOCKS.setdefault(group, threading.Lock())
+    with lock:
+        now = time.monotonic()
+        wait = gap - (now - _DOMAIN_LAST_AT.get(group, 0.0))
+        if wait > 0:
+            time.sleep(wait)
+        _DOMAIN_LAST_AT[group] = time.monotonic()
+
+
+def fetch_feed(source, url, default_cat, limit=PER_FEED, *, cache_entry=None):
+    _polite_wait(url)
+    headers = {
+        "User-Agent": UA,
+        "Accept": "application/rss+xml, application/atom+xml, */*",
+    }
+    if isinstance(cache_entry, dict) and cache_entry.get('items'):
+        if cache_entry.get('etag'):
+            headers['If-None-Match'] = cache_entry['etag']
+        if cache_entry.get('last_modified'):
+            headers['If-Modified-Since'] = cache_entry['last_modified']
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT) as r:
+            raw_bytes = r.read()
+            resp_headers = getattr(r, 'headers', None)
+            if (resp_headers and (resp_headers.get('Content-Encoding') or '').lower() == 'gzip') or raw_bytes[:2] == b'\x1f\x8b':
+                raw_bytes = gzip.decompress(raw_bytes)
+            xml = raw_bytes.decode('utf-8', 'replace').lstrip('\ufeff')
+            etag = resp_headers.get('ETag', '') if resp_headers else ''
+            last_modified = resp_headers.get('Last-Modified', '') if resp_headers else ''
+    except urllib.error.HTTPError as exc:
+        if exc.code == 304 and isinstance(cache_entry, dict) and cache_entry.get('items'):
+            cache_entry['hit'] = True
+            return list(cache_entry['items'])[:limit]
+        raise
+
+    if re.match(r'\s*(?:<!doctype\s+html\b|<html\b)', xml, re.I):
+        raise FeedReturnedHTML('来源返回网页或验证页,不是 RSS')
+    xml = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', xml)
+    xml = re.sub(r'&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[\da-fA-F]+;)', '&amp;', xml)
+    root = ET.fromstring(xml)
+    if strip_ns(root.tag).lower() == 'html':
+        raise FeedReturnedHTML('来源返回网页或验证页,不是 RSS')
 
     items = []
     fetched_at = datetime.now(timezone.utc).isoformat()
@@ -231,8 +296,6 @@ def fetch_feed(source, url, default_cat, limit=PER_FEED):
         d = {strip_ns(c.tag): c for c in e}
         title = clean_text(node_text(d.get('title')), 200)
         link = article_link(e, base_url)
-        # Atom content and RSS content:encoded may contain the whole article.
-        # Exclude media:content (image metadata) even though it shares a local name.
         body_node = next((c for c in e if strip_ns(c.tag) == 'encoded'), None)
         if body_node is None:
             body_node = next((c for c in e if strip_ns(c.tag) == 'content'
@@ -240,8 +303,6 @@ def fetch_feed(source, url, default_cat, limit=PER_FEED):
         summary_node = first_node(d, 'description', 'summary')
         raw_html = node_markup(summary_node)
         raw_body = node_markup(body_node)
-        # Preserve source markup/boundaries for evidence cleaning. Do not
-        # discard body after the first 1400 chars or duplicate a short summary.
         summary = raw_html or raw_body
         content = raw_body or raw_html
         image = find_image(e, raw_html, raw_body)
@@ -251,7 +312,6 @@ def fetch_feed(source, url, default_cat, limit=PER_FEED):
         hn = is_hacker_news({'source': source})
         discovered = published.isoformat() if hn and published else fetched_at
         if hn:
-            # HN timestamps describe submission, not the linked article.
             published, updated = None, None
         if not title or not link:
             continue
@@ -271,11 +331,13 @@ def fetch_feed(source, url, default_cat, limit=PER_FEED):
             'category': default_cat,
             'tags': [],
         })
+    if isinstance(cache_entry, dict):
+        cache_entry.update(etag=etag, last_modified=last_modified, items=items, hit=False)
     return items
 
 
 def fetch_aihot_items(take=AIHOT_TAKE):
-    """历史 AIHOT 抓取解析器(生产已停用该 404 接口,保留供单元测试覆盖)。"""
+    """历史 AIHOT 抓取解析器(生产已停用,保留供单元测试覆盖)。"""
     url = f"https://aihot.virxact.com/api/public/items?mode=selected&take={take}"
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json, */*"})
     with urllib.request.urlopen(req, timeout=30) as r:
@@ -290,7 +352,6 @@ def fetch_aihot_items(take=AIHOT_TAKE):
             continue
         source_name = clean_text(it.get('source') or it.get('sourceName') or 'AIHOT', 120)
         summary = it.get('summary') or ''
-        # generatedAt describes the aggregate, never the original publication.
         published = parse_date(it.get('publishedAt') or '')
         updated = parse_date(it.get('updatedAt') or '')
         discovered = parse_date(it.get('generatedAt') or '')
@@ -314,28 +375,60 @@ def fetch_aihot_items(take=AIHOT_TAKE):
     return items
 
 
-def fetch_all():
+def fetch_all(*, use_cache=True):
     LAST_SOURCE_STATUS.clear()
-    per_feed = []
-    for entry in FEEDS:
+    t0 = time.monotonic()
+    cache = _read_rss_cache() if use_cache else {}
+
+    def _one(entry):
         source, url, cat = entry[0], entry[1], entry[2]
         limit = entry[3] if len(entry) > 3 else PER_FEED
+        slot = dict(cache.get(url) or {}) if use_cache else None
         try:
-            got = fetch_feed(source, url, cat, limit=limit)
+            got = fetch_feed(source, url, cat, limit=limit, cache_entry=slot)
             got.sort(key=lambda x: x.get("_ts") or x.get("discovered_at") or "", reverse=True)
-            print(f"  ✅ {source}: {len(got)} 条")
+            hit = bool(slot and slot.get('hit'))
+            return source, url, got, slot, hit, None
+        except Exception as exc:
+            return source, url, [], slot, False, exc
+
+    workers = min(max(1, FETCH_WORKERS), max(1, len(FEEDS)))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(_one, FEEDS))
+
+    per_feed = []
+    cache_dirty = False
+    hits = 0
+    for source, url, got, slot, hit, err in results:
+        if err is None:
+            tag = " (304)" if hit else ""
+            if hit:
+                hits += 1
+            elif use_cache and isinstance(slot, dict) and (slot.get('etag') or slot.get('last_modified')):
+                cache[url] = {
+                    'etag': slot.get('etag', ''),
+                    'last_modified': slot.get('last_modified', ''),
+                    'items': got,
+                }
+                cache_dirty = True
+            print(f"  ✅ {source}: {len(got)} 条{tag}")
             per_feed.append(got)
             LAST_SOURCE_STATUS.append({'source': source, 'ok': True, 'count': len(got)})
-        except Exception as e:
-            LAST_SOURCE_STATUS.append({'source': source, 'ok': False, 'error': type(e).__name__})
-            print(f"  ⚠️ {source} 抓取失败: {e}")
-    # 各源轮流取(round-robin),避免高频源刷屏,首页来源更均衡
+        else:
+            LAST_SOURCE_STATUS.append({'source': source, 'ok': False, 'error': type(err).__name__})
+            print(f"  ⚠️ {source} 抓取失败: {err}")
+
+    if use_cache and cache_dirty:
+        _write_rss_cache(cache)
+
+    # 各源轮流取(round-robin),避免高频源刷屏
     all_items = []
     for i in range(max((len(f) for f in per_feed), default=0)):
         for f in per_feed:
             if i < len(f):
                 all_items.append(f[i])
-    print(f"总计 RSS 抓到 {len(all_items)} 条")
+    ok_cnt = sum(1 for s in LAST_SOURCE_STATUS if s['ok'])
+    print(f"总计 RSS 抓到 {len(all_items)} 条 ({ok_cnt}/{len(LAST_SOURCE_STATUS)} 成功, 304 缓存 {hits} 路, 耗时 {time.monotonic() - t0:.1f}s)")
     return all_items
 
 

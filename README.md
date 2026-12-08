@@ -8,13 +8,13 @@ Python 采集与富化管线**仅使用标准库（零 `pip` 依赖）**，前�
 
 ## 核心特性
 
-- **多源 RSS/Atom 采集（[fetch_rss.py](fetch_rss.py)）**：内置 26 路公开科技/科研/官方博客源，支持 gzip 解压、Atom 原文链接优选、发现时间与原文发布时间分离（HN 等聚合源不会覆盖原文发布日期）。
-- **原文完整性与安全补抓（[source_evidence.py](source_evidence.py)）**：80 字/80 词净正文门槛（剔除标题、URL、广告配置、侧边栏推荐卡片）、SSRF 防护的受限直连补抓、追踪参数归一化，以及截断/付费墙显式拦截。
-- **结构化 AI 改写与跨源去重（[enrich_news.py](enrich_news.py)）**：兼容任意 OpenAI `/v1/chat/completions` 接口及 Anthropic Messages 接口；支持促销/季度冲突预筛、36 小时跨源同事件去重、二次转义换行清洗、今日综述限频生成、重试队列指数退避与 7 天过期自动清理。
-- **分片存储与事务发布保护（[news_export.py](news_export.py)、[data_transaction.py](data_transaction.py)）**：
+- **多源并发 RSS/Atom 采集（[fetch_rss.py](fetch_rss.py)）**：内置 26 路公开科技/科研/官方博客源，16 路并发抓取并支持 `ETag` / `If-Modified-Since` HTTP 304 条件缓存、同站限频礼貌锁、gzip 解压、Atom 原文链接优选，以及发现时间与原文发布时间分离。
+- **原文完整性与安全补抓（[source_evidence.py](source_evidence.py)）**：80 字/80 词净正文门槛（剔除标题、URL、广告配置、侧边栏推荐卡片）、SSRF 防护的受限补抓（支持代理优先 fast-path）、追踪参数归一化，以及截断/付费墙显式拦截。
+- **批量预筛、受控并发改写与跨源去重（[enrich_news.py](enrich_news.py)）**：兼容任意 OpenAI `/v1/chat/completions` 接口及 Anthropic Messages 接口；支持 `/video/` 等噪声前置过滤、单次批量预筛（fail-open）、12 路并发原文抓取、按批改写（自动单篇兜底）、36 小时跨源同事件去重、二次转义换行清洗、今日综述限频生成，以及按错误类型分层的重试退避。
+- **分片存储与硬链接事务发布保护（[news_export.py](news_export.py)、[data_transaction.py](data_transaction.py)）**：
   - 权威归档按 ID 前两位分片存于 `data/articles/00.json..ff.json`；
   - 搜索索引按北京时间月份分片存于 `data/index/YYYY-MM.json` + `data/index/manifest.json`；
-  - 写入采用独立暂存目录 + 日志回滚 + 历史 ID 不丢失校验 + `data/batch.json` SHA-256 清单，提交前对不可变 Git tree/commit 做校验。
+  - 写入采用硬链接增量暂存 + 日志回滚 + 历史 ID 不丢失校验 + `data/batch.json` SHA-256 清单，空跑/无变更批次自动跳过整包复制与重复校验。
 - **轻量 Web 与 AI 问答（[api/](api/)、[lib/](lib/)）**：支持按月裁剪的归档搜索（兼容 `C++`/`C#`/`.NET`/`5G` 与中文别名）、按需读取文章分片、实时行情代理、流式站内问答与联网检索。
 
 ---
@@ -34,7 +34,7 @@ Python 采集与富化管线**仅使用标准库（零 `pip` 依赖）**，前�
 ├── assets/ & *.html           # 首页、详情页、标的页静态前端
 ├── scripts/                   # 定时发布、校验、本地开发服务器、导出修复脚本
 ├── data/                      # 脱敏示例数据（生产建议与代码分仓）
-└── tests/                     # Python（120 项）与 Node.js（18 项）回归测试
+└── tests/                     # Python（126 项）与 Node.js（18 项）回归测试
 ```
 
 ---

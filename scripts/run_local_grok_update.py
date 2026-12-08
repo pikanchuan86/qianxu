@@ -26,6 +26,7 @@ from data_transaction import (
     staged_cwd,
     transaction_lock,
     validate_exports,
+    verify_manifest,
 )
 
 REPO_URL = os.environ.get("AID_REPO_URL", "")
@@ -58,6 +59,23 @@ def log(message, **fields):
 
 def run(args, timeout=None, **kwargs):
     return subprocess.run(args, check=True, text=True, timeout=timeout, **kwargs)
+
+
+def _verify_live_fast(root, *, minimum=0):
+    if (Path(root) / 'data' / 'batch.json').exists():
+        return verify_manifest(root, minimum=minimum)
+    return validate_exports(root, minimum=minimum)
+
+
+def _ahead_of_origin():
+    try:
+        out = subprocess.check_output(
+            ['/usr/bin/git', 'rev-list', '--count', 'origin/main..HEAD'],
+            cwd=REPO_DIR, text=True, stderr=subprocess.DEVNULL,
+        ).strip()
+        return int(out)
+    except Exception:
+        return 1
 
 
 def validate_git_revision(revision, *, require_manifest=False, minimum=10):
@@ -103,7 +121,7 @@ def sync_remote():
 
 
 def _sync_remote_locked():
-    run(["/usr/bin/git", "fetch", "origin", "main", "--quiet"], cwd=REPO_DIR, timeout=30)
+    run(["/usr/bin/git", "fetch", "origin", "main", "--quiet"], cwd=REPO_DIR, timeout=20)
     try:
         run(["/usr/bin/git", "merge", "--no-edit", "origin/main"], cwd=REPO_DIR, timeout=15)
     except subprocess.CalledProcessError:
@@ -122,21 +140,33 @@ def push_remote():
         return _push_remote_locked()
 
 
-def _push_remote_locked():
+def _push_remote_locked(*, verified_tree=None):
     for attempt in range(3):
-        validate_exports(REPO_DIR)
-        snapshot = validate_git_revision(
-            'HEAD', require_manifest=(REPO_DIR / 'data/batch.json').exists()
-        )
+        revision = None
+        if verified_tree:
+            head_tree = subprocess.check_output(
+                ['/usr/bin/git', 'rev-parse', '--verify', 'HEAD^{tree}'], cwd=REPO_DIR, text=True
+            ).strip()
+            if head_tree == verified_tree:
+                revision = subprocess.check_output(
+                    ['/usr/bin/git', 'rev-parse', '--verify', 'HEAD'], cwd=REPO_DIR, text=True
+                ).strip()
+        if revision is None:
+            validate_exports(REPO_DIR)
+            snapshot = validate_git_revision(
+                'HEAD', require_manifest=(REPO_DIR / 'data/batch.json').exists()
+            )
+            revision = snapshot['revision']
         try:
             run(
-                ["/usr/bin/git", "push", "origin", snapshot['revision'] + ":refs/heads/main", "--quiet"],
+                ["/usr/bin/git", "push", "origin", revision + ":refs/heads/main", "--quiet"],
                 cwd=REPO_DIR,
                 timeout=35,
             )
             return True
         except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
             log("git_push_retry", attempt=attempt + 1, error=str(exc)[:300])
+            verified_tree = None
             if attempt < 2:
                 try:
                     _sync_remote_locked()
@@ -152,7 +182,7 @@ def ensure_repo():
     if not (REPO_DIR / ".git").is_dir():
         raise RuntimeError('runner must run from its existing production checkout')
     recover_batch(REPO_DIR)
-    validate_exports(REPO_DIR)
+    _verify_live_fast(REPO_DIR)
     status = subprocess.check_output(
         ["/usr/bin/git", "status", "--porcelain"], cwd=REPO_DIR, text=True
     )
@@ -167,8 +197,8 @@ def ensure_repo():
         sync_remote()
     except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
         log("git_sync_failed", error=str(exc)[:300])
-    validate_exports(REPO_DIR)
-    push_remote()
+    if _ahead_of_origin() > 0:
+        push_remote()
 
 
 def read_local_key():
@@ -279,7 +309,7 @@ def _push_changes_locked():
     if not changes.strip():
         log("no_data_changes")
         return True
-    batch = validate_exports(REPO_DIR, require_manifest=True, minimum=10)
+    batch = verify_manifest(REPO_DIR, minimum=10)
     count = batch['frontend']
     add_targets = [name for name in DATA_FILES if (REPO_DIR / name).exists()]
     run(["/usr/bin/git", "add", "-A", "--", *add_targets], cwd=REPO_DIR)
@@ -295,7 +325,7 @@ def _push_changes_locked():
         ],
         cwd=REPO_DIR,
     )
-    if not _push_remote_locked():
+    if not _push_remote_locked(verified_tree=tree):
         return False
     head = subprocess.check_output(
         ["/usr/bin/git", "rev-parse", "--short", "HEAD"], cwd=REPO_DIR, text=True

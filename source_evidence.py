@@ -13,6 +13,7 @@ import html
 import http.client
 import ipaddress
 import json
+import os
 import re
 import socket
 import time
@@ -662,6 +663,9 @@ def _pinned_socket(addresses, timeout):
     raise SourceEvidenceError('source_connect_failed')
 
 
+_PROXY_PREFERRED_HOSTS = set()
+
+
 def _system_proxy(scheme):
     proxies = urllib.request.getproxies()
     raw = proxies.get(scheme) or proxies.get('https') or proxies.get('http') or ''
@@ -693,12 +697,13 @@ def _open_connection(parsed, host, port, addresses, timeout, via_proxy=None):
 def fetch_article(url):
     """Fetch bounded public HTML, pin DNS and validate every redirect.
 
-    Validates public IP before connecting; falls back to configured system proxy
-    only if direct connection fails due to network/TLS blocking, preserving all
-    size, content-type, redirect and no-credential limits.
+    Validates public IP before connecting; uses configured system proxy directly
+    when AID_FETCH_VIA_PROXY=1 or after a domain fails direct connect, preserving
+    all SSRF, size, content-type, redirect and no-credential limits.
     """
     deadline = time.monotonic() + ARTICLE_TIMEOUT
     current = url
+    prefer_proxy_global = os.environ.get('AID_FETCH_VIA_PROXY', '0') == '1'
     headers = {
         'User-Agent': ARTICLE_UA,
         'Accept': 'text/html, application/xhtml+xml',
@@ -711,9 +716,13 @@ def fetch_article(url):
         if remaining <= 0:
             raise SourceEvidenceError('source_timeout')
         proxy = _system_proxy(parsed.scheme)
-        attempts = [(None, min(remaining, 5.0) if proxy else remaining)]
-        if proxy:
-            attempts.append((proxy, remaining))
+        host_key = host.lower()
+        if proxy and (prefer_proxy_global or host_key in _PROXY_PREFERRED_HOSTS):
+            attempts = [(proxy, remaining), (None, min(remaining, 2.5))]
+        elif proxy:
+            attempts = [(None, min(remaining, 2.5)), (proxy, remaining)]
+        else:
+            attempts = [(None, remaining)]
         response = None
         connection = None
         last_exc = None
@@ -727,6 +736,8 @@ def fetch_article(url):
                 conn.request('GET', target, headers=headers)
                 response = conn.getresponse()
                 connection = conn
+                if via_proxy is not None:
+                    _PROXY_PREFERRED_HOSTS.add(host_key)
                 last_exc = None
                 break
             except SourceEvidenceError as exc:
