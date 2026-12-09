@@ -41,7 +41,8 @@ for (const name of ["marked", "dompurify", "lucide-static"]) {
   );
 }
 fs.mkdirSync(output, { recursive: true });
-for (const name of ["index.html", "detail.html", "stock.html"]) {
-  fs.copyFileSync(path.join(root, name), path.join(output, name));
+for (const name of ["index.html", "detail.html", "stock.html", "manifest.webmanifest"]) {
+  const src = path.join(root, name);
+  if (fs.existsSync(src)) fs.copyFileSync(src, path.join(output, name));
 }
 fs.cpSync(path.join(root, "assets"), path.join(output, "assets"), { recursive: true });

@@ -7,14 +7,16 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
     <meta name="theme-color" content="#087f82" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="description" content="前序 · 资讯详情" />
     <meta property="og:title" content="资讯详情 · 前序" />
     <meta property="og:type" content="article" />
     <meta property="og:site_name" content="前序" />
     <title>资讯详情 · 前序</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" href="/assets/brand/qianxu-symbol-v1.png" />
     <link rel="apple-touch-icon" href="/assets/brand/qianxu-symbol-v1.png" />
-    <link rel="stylesheet" href="assets/theme.css?v=20261004" />
+    <link rel="stylesheet" href="assets/theme.css?v=20261209" />
     <script>
       (function () {
         try {
@@ -26,11 +28,14 @@
             "data-theme",
             d ? "dark" : "light",
           );
+          document.documentElement.dataset.fontScale =
+            localStorage.getItem("aid-font-scale") || "md";
         } catch (e) {}
       })();
     </script>
   </head>
   <body>
+    <div class="page-progress" id="pageProgress"></div>
     <header class="detail-head">
       <button
         class="icon-btn"
@@ -44,26 +49,49 @@
           style="--icon: url(/assets/icons/arrow-left.svg)"
         ></span>
       </button>
-      <div class="ht page-identity"><a class="page-brand" href="/" aria-label="前序首页"><img src="/assets/brand/qianxu-symbol-v1.png" width="30" height="30" alt="" /><span>前序</span></a><span class="page-kind">资讯详情</span></div>
-      <button class="icon-btn head-ask" id="askBtn" aria-label="问AI">
-        <span
-          class="ui-icon"
-          style="--icon: url(/assets/icons/message-circle.svg)"
-        ></span>
-      </button>
+      <div class="ht page-identity">
+        <a class="page-brand" href="/" aria-label="前序首页"
+          ><img
+            src="/assets/brand/qianxu-symbol-v1.png"
+            width="28"
+            height="28"
+            alt=""
+          /><span>前序</span></a
+        ><span class="page-kind">情报详情</span>
+      </div>
+      <div class="detail-head-actions">
+        <button class="icon-btn" id="themeBtn" aria-label="切换主题" title="切换主题">
+          <span
+            class="ui-icon"
+            style="--icon: url(/assets/icons/sun-moon.svg)"
+          ></span>
+        </button>
+        <button class="reader-ask-btn" id="askBtn" aria-label="问AI">
+          <span
+            class="ui-icon"
+            style="--icon: url(/assets/icons/message-circle.svg)"
+          ></span>
+          <span>问 AI</span>
+        </button>
+      </div>
     </header>
 
     <article class="article" id="article">
-      <div class="empty">加载中…</div>
+      <div class="skeleton-lines" style="padding: 20px 0">
+        <div class="skel-line title"></div>
+        <div class="skel-line"></div>
+        <div class="skel-line"></div>
+        <div class="skel-line short"></div>
+      </div>
     </article>
 
-    <nav class="tabbar">
+    <nav class="tabbar" aria-label="主导航">
       <a class="tabbar-btn" href="index.html"
         ><span
           class="ui-icon"
           style="--icon: url(/assets/icons/newspaper.svg)"
         ></span
-        ><span>首页</span></a
+        ><span>情报</span></a
       >
       <a class="tabbar-btn" href="stock.html"
         ><span
@@ -77,28 +105,14 @@
           class="ui-icon"
           style="--icon: url(/assets/icons/message-circle.svg)"
         ></span
-        ><span>问AI</span>
+        ><span>问 AI</span>
       </button>
     </nav>
 
     <script src="assets/vendor/marked.js"></script>
     <script src="assets/vendor/purify.js"></script>
-    <script src="assets/app.js?v=20261004"></script>
+    <script src="assets/app.js?v=20261209"></script>
     <script>
-      var FALLBACK_NEWS = [
-        {
-          id: 1,
-          title: "出口管制重塑全球芯片供应链",
-          summary:
-            "关键技术和先进制程设备成为地缘科技竞争焦点，企业供应链布局面临调整。",
-          category: "地缘科技",
-          tags: ["出口管制"],
-          source: "示例资讯",
-          time: "2小时前",
-          url: "#",
-          stocks: [],
-        },
-      ];
       var A = window.AID;
       var CURRENT = null;
 
@@ -109,167 +123,17 @@
           var og = document.querySelector('meta[property="og:title"]');
           if (og) og.setAttribute("content", news.title);
         } catch (e) {}
-
-        var html = "<h1>" + A.esc(news.title) + "</h1>";
-        html +=
-          '<div class="article-meta"><span class="chip">' +
-          A.esc(news.category) +
-          "</span>" +
-          (news.source ? "<span>" + A.esc(news.source) + "</span>" : "") +
-          (A.relTime(news.ts) || news.time
-            ? '<span class="dot"></span><span>' +
-              A.esc(A.relTime(news.ts) || news.time) +
-              "</span>"
-            : "") +
-          "</div>";
-        html += A.coverHTML(news, { eager: true });
-
-        var fallbackBody =
-          news.summary || "这条资讯的正文暂未整理完成,可先查看原文报道。";
         var rawBody =
           (bodyText && String(bodyText).trim()) ||
           (news.body && news.body.trim()) ||
           "";
         if (rawBody) rawBody = rawBody.replace(/\\r\\n|\\n/g, "\n");
-        var paras = rawBody ? rawBody.split(/\n+/) : [fallbackBody];
-        var body = '<div class="article-body">';
-        paras.forEach(function (p) {
-          if (p.trim()) body += "<p>" + A.esc(p.trim()) + "</p>";
+        A.renderIntelligenceBody(el, news, rawBody, {
+          inDrawer: false,
+          onOpenArticle: function (target) {
+            location.href = "detail.html?id=" + encodeURIComponent(target.id);
+          },
         });
-        body += "</div>";
-        html += body;
-
-        var stocks = A.strongStocks(news);
-        var weak = (news.stocks || []).filter(function (s) {
-          return s && s.name && s.confidence === "low";
-        });
-        if (stocks.length) {
-          html += '<div class="stockbox"><h3>关联标的 · AI 推断</h3>';
-          stocks.forEach(function (s) {
-            var href = s.ticker
-              ? "stock.html?symbol=" + encodeURIComponent(s.ticker)
-              : "stock.html";
-            var conf = s.confidence ? " · " + A.esc(s.confidence) : "";
-            var t = s.ticker
-              ? ' <span class="stock-pill rel">' +
-                A.esc(s.ticker) +
-                conf +
-                "</span>"
-              : "";
-            html +=
-              '<a class="row" href="' +
-              href +
-              '"><div><span class="nm">' +
-              A.esc(s.name) +
-              "</span>" +
-              t +
-              (s.reason
-                ? '<div style="font-size:12.5px;color:var(--text-3);margin-top:4px;line-height:1.5">' +
-                  A.esc(s.reason) +
-                  "</div>"
-                : "") +
-              "</div></a>";
-          });
-          html += "</div>";
-        }
-        if (weak.length) {
-          html +=
-            '<details class="weak-stocks"><summary>弱关联标的 ' +
-            weak.length +
-            ' 个</summary><div class="stockbox" style="margin-top:8px">';
-          weak.forEach(function (s) {
-            var href = s.ticker
-              ? "stock.html?symbol=" + encodeURIComponent(s.ticker)
-              : "stock.html";
-            html +=
-              '<a class="row" href="' +
-              href +
-              '"><div><span class="nm">' +
-              A.esc(s.name) +
-              "</span>" +
-              (s.ticker
-                ? ' <span class="stock-pill rel">' + A.esc(s.ticker) + "</span>"
-                : "") +
-              (s.reason
-                ? '<div style="font-size:12.5px;color:var(--text-3);margin-top:4px;line-height:1.5">' +
-                  A.esc(s.reason) +
-                  "</div>"
-                : "") +
-              "</div></a>";
-          });
-          html += "</div></details>";
-        }
-
-        var sourceUrl = A.safeUrl(news.url);
-        if (sourceUrl && sourceUrl !== "#") {
-          html +=
-            '<div class="srclink"><a href="' +
-            A.esc(sourceUrl) +
-            '" target="_blank" rel="noopener noreferrer">查看原文报道 →</a></div>';
-        }
-        html +=
-          '<button type="button" class="ask-cta" id="askCta">基于这篇提问</button>';
-        html +=
-          '<div class="article-actions"><button class="text-btn" id="saveArticle">' +
-          A.icon("bookmark") +
-          (A.isBookmarked(news.id) ? "已收藏" : "收藏") +
-          '</button><button class="text-btn" id="shareArticle">' +
-          A.icon("share-2") +
-          '分享</button></div><section id="related"><h2>相关进展</h2><div id="relatedItems"></div></section>';
-
-        el.innerHTML = html;
-        var cov = el.querySelector(".cover");
-        if (cov) {
-          cov.style.aspectRatio = "16 / 9";
-          cov.style.marginBottom = "18px";
-        }
-        var cta = document.getElementById("askCta");
-        if (cta)
-          cta.onclick = function () {
-            A.openChat({ focus: news });
-          };
-        document.getElementById("saveArticle").onclick = function () {
-          var active = A.toggleBookmark(news);
-          this.innerHTML = A.icon("bookmark") + (active ? "已收藏" : "收藏");
-        };
-        document.getElementById("shareArticle").onclick = async function () {
-          try {
-            if (navigator.share)
-              await navigator.share({ title: news.title, url: location.href });
-            else {
-              await navigator.clipboard.writeText(location.href);
-              this.textContent = "链接已复制";
-            }
-          } catch (e) {}
-        };
-        A.request({
-          q: (news.tags || []).slice(0, 2).join(" ") || news.title,
-          limit: 6,
-        })
-          .then(function (d) {
-            var related = d.items.filter(function (n) {
-              return n.id !== news.id;
-            });
-            document.getElementById("relatedItems").innerHTML = related
-              .map(function (n) {
-                return (
-                  '<a class="highlight" href="detail.html?id=' +
-                  n.id +
-                  '"><small>' +
-                  A.esc(A.dateLabel(n.ts)) +
-                  " · " +
-                  A.esc(n.source) +
-                  "</small><strong>" +
-                  A.esc(n.title) +
-                  "</strong></a>"
-                );
-              })
-              .join("");
-            document.getElementById("related").hidden = !related.length;
-          })
-          .catch(function () {
-            document.getElementById("related").hidden = true;
-          });
       }
 
       function openAsk() {
@@ -280,6 +144,14 @@
       A.bindChatControls();
       document.getElementById("chatBtn").onclick = openAsk;
       document.getElementById("askBtn").onclick = openAsk;
+      document.getElementById("themeBtn").onclick = A.toggleTheme;
+
+      window.addEventListener("scroll", function () {
+        var max = document.documentElement.scrollHeight - window.innerHeight;
+        var pct = max > 0 ? Math.min(100, Math.max(0, (window.scrollY / max) * 100)) : 0;
+        var bar = document.getElementById("pageProgress");
+        if (bar) bar.style.width = pct + "%";
+      });
 
       (function () {
         var id = A.getParam("id");
@@ -287,7 +159,7 @@
         A.findNewsById([], id, function (news) {
           if (!news) {
             el.innerHTML =
-              '<div class="empty">未找到这条新闻<br><br><a class="srclink" href="index.html" style="color:var(--brand-ink)">← 返回首页</a></div>';
+              '<div class="empty">未找到这条新闻<br><br><a class="action-pill" href="index.html">← 返回首页</a></div>';
             return;
           }
           CURRENT = news;

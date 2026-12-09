@@ -47,8 +47,11 @@ LLM_WORKERS = int(os.environ.get('AID_LLM_WORKERS', '3'))
 BATCH_SIZE = max(1, min(6, int(os.environ.get('AID_BATCH_SIZE', '1'))))
 TRIAGE_CHUNK = max(5, int(os.environ.get('AID_TRIAGE_CHUNK', '50')))
 TRIAGE_MIN_ITEMS = max(3, int(os.environ.get('AID_TRIAGE_MIN_ITEMS', '8')))
-LIST_KEYS = ('id', 'title', 'summary', 'category', 'tags', 'source', 'time', 'ts', 'url', 'image', 'stocks')
-PROMPT_VERSION = '2026-12-08-fast-v3'
+LIST_KEYS = (
+    'id', 'title', 'summary', 'category', 'tags', 'source', 'time', 'ts', 'url', 'image', 'stocks',
+    'importance', 'whyItMatters', 'takeaways',
+)
+PROMPT_VERSION = '2026-12-09-intel-v4'
 
 # 确定性来源缺陷:重试相同 URL 无意义,直接记入 seen 避免堵塞 retry_queue 与 partial 状态
 NON_RETRYABLE_SOURCE_ERRORS = frozenset({
@@ -190,7 +193,12 @@ def normalize_singleline(text):
 
 _DEAL_TITLE_RE = re.compile(
     r'\bis\s+(?:US)?\$[\d,.]+\s+off\b|\bon sale (?:for|at)\b|\bsave\s+(?:up to\s+)?\$[\d,.]+\b'
-    r'|限时折扣|优惠券|到手价|立减\s*\d+\s*元|国补(?:后|价)|直降\s*\d+\s*元',
+    r'|限时折扣|优惠券|到手价|补贴价|立减\s*\d+\s*元|国补(?:后|价)|直降\s*\d+\s*元',
+    re.I,
+)
+_FLUFF_TITLE_RE = re.compile(
+    r'真机图赏|外观图赏|开箱图赏|创吉尼斯纪录|手机壳|保护壳|壁纸下载|直播间专享|预热海报'
+    r'|晒.{0,24}(?:真机|外观|配色|镜头模组)',
     re.I,
 )
 _NON_ARTICLE_URL_RE = re.compile(
@@ -200,8 +208,11 @@ _NON_ARTICLE_URL_RE = re.compile(
 
 
 def editorial_exclusion_reason(title, url=''):
-    if _DEAL_TITLE_RE.search(str(title or '')):
+    t = str(title or '')
+    if _DEAL_TITLE_RE.search(t):
         return '标题明确为折扣/促销优惠，不属于独立科技进展'
+    if _FLUFF_TITLE_RE.search(t):
+        return '标题为外观图赏/周边/营销预热类非核心科技进展'
     if url and _NON_ARTICLE_URL_RE.search(str(url)):
         return '链接为视频/音频/体育类非图文科技报道'
     return ''
@@ -457,6 +468,16 @@ def _build_article_from_output(out, n, material):
                 'reason': normalize_singleline(str(s.get('reason', ''))),
                 'confidence': str(s.get('confidence', '')).strip().lower(),
             })
+    raw_imp = out.get('importance')
+    importance = None
+    if isinstance(raw_imp, (int, float)) and not isinstance(raw_imp, bool):
+        importance = max(1, min(5, int(round(raw_imp))))
+    elif isinstance(raw_imp, str) and raw_imp.strip().isdigit():
+        importance = max(1, min(5, int(raw_imp.strip())))
+    why = normalize_singleline(out.get('whyItMatters', ''))[:80]
+    raw_tk = out.get('takeaways') if isinstance(out.get('takeaways'), list) else []
+    takeaways = [normalize_singleline(str(t))[:64] for t in raw_tk if isinstance(t, str) and len(t.strip()) >= 6][:3]
+
     published = n.get('published_at') or ''
     discovered = n.get('discovered_at') or now_iso()
     item = {
@@ -484,6 +505,12 @@ def _build_article_from_output(out, n, material):
             'prompt_version': PROMPT_VERSION,
         },
     }
+    if importance is not None:
+        item['importance'] = importance
+    if why:
+        item['whyItMatters'] = why
+    if takeaways:
+        item['takeaways'] = takeaways
     if not is_usable_chinese_item(item):
         print(f"  ⚠️ 富化结果不合格,跳过「{n.get('title','')[:40]}」")
         raise ValueError('Chinese content quality check failed')
@@ -492,18 +519,22 @@ def _build_article_from_output(out, n, material):
 
 def _enrich_prepared_one(n):
     material = n['source_text']
-    prompt = f"""请把下面这条新闻材料整理成规范中文(若原文是英文则翻译),严格只输出如下 JSON:
+    prompt = f"""请把下面这条新闻材料整理成规范中文科技情报(若原文是英文则翻译),严格只输出如下 JSON:
 {{
   "skip": false,
   "title": "中文标题,简洁准确,不超过32字;保留测试/试点/预期等关键限定",
   "summary": "中文摘要,1-2句,客观,至少20个汉字,单行无换行",
+  "importance": 3,
+  "whyItMatters": "一句话(不超过45字)客观说明这条进展对行业/技术/竞争格局的实际意义,严禁空泛套话",
+  "takeaways": ["核心事实要点1(含关键数字/主体,不超过38字)", "核心事实要点2(不超过38字)"],
   "body": "中文正文,2-3个自然段,段落间用单个真实换行或双换行(禁止输出反斜杠加n),至少50个汉字;严格基于给定材料客观转述,材料简洁时保持精炼,严禁编造细节或添加空泛套话",
   "category": "从以下分类中选最贴切的一个:{'、'.join(CATEGORIES)}",
   "tags": ["2-4个中文标签"],
   "stocks": [{{"name":"直接相关的上市公司名","ticker":"准确股票代码或空串","reason":"基于原文事实的一句话关联说明","confidence":"high/medium/low"}}]
 }}
 
-排除规则:若非科技/产业政策/国防科技/关键供应链,或属促销折扣/联名周边/普通车型外观配置预告,输出 {{"skip": true, "reason": "简短说明"}}。
+importance 评分标准(整数1-5):5=改变行业格局的里程碑/旗舰模型/重大科学或政策突破;4=影响头部公司或产业链的关键技术/融资/财报/重磅开源;3=有实质技术或产业信息量的常规科技报道;2=局部小版本更新/普通消费电子或车企常规发布;1=极低信息量短讯。
+排除规则:若非科技/产业政策/国防科技/关键供应链,或属促销折扣/联名周边/普通车型外观配色上市定价/常规数码开箱导购,输出 {{"skip": true, "reason": "简短说明"}}。
 忠实度硬约束:保留人物准确职务、预测期限、测试/试点阶段、临床前/动物模型限定、不确定语气及核心专有名词;stocks 仅填美股/港股(.HK)/A股(.SH/.SZ)或留空串,绝不编造行情数字。
 
 标题:{n.get('title','')}
@@ -511,7 +542,7 @@ def _enrich_prepared_one(n):
 {CATEGORY_GUIDE}
 原文材料:{material[:4500]}
 """
-    out = extract_json(call_model(prompt, max_tokens=1500, system=ENRICH_SYS))
+    out = extract_json(call_model(prompt, max_tokens=1600, system=ENRICH_SYS))
     return _build_article_from_output(out, n, material)
 
 
@@ -877,12 +908,42 @@ def should_refresh_digest(previous_digest, total_items, now_dt=None,
     return False
 
 
+def _digest_pool(items, limit=24):
+    """为今日综述挑出近 24 小时内高信号、来源均衡的候选条目,避免被单一高产源垄断。"""
+    recent = items[:80]
+    scored = []
+    for n in recent:
+        imp = n.get('importance')
+        base = float(imp) if isinstance(imp, (int, float)) else 3.0
+        src = n.get('source', '')
+        if src == 'IT之家':
+            base -= 1.0
+        elif src in ('OpenAI Blog', 'DeepMind Blog', 'HuggingFace Blog', 'MIT Tech Review', 'IEEE Spectrum', 'Quanta', 'SpaceNews', 'TechCrunch', 'Ars Technica', 'Wired', 'MedicalXpress', 'ScienceDaily', 'Hacker News'):
+            base += 0.8
+        if n.get('stocks'):
+            base += 0.3
+        scored.append((base, ts_key(n), n))
+    scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    picked, per_src = [], {}
+    for _, _, n in scored:
+        src = n.get('source', '')
+        cap = 4 if src == 'IT之家' else 5
+        if per_src.get(src, 0) >= cap:
+            continue
+        per_src[src] = per_src.get(src, 0) + 1
+        picked.append(n)
+        if len(picked) >= limit:
+            break
+    return picked or items[:20]
+
+
 def make_digest(items):
-    lines = "\n".join(f"{n['id']}. [{n['category']}] {n['title']}" for n in items[:20])
-    prompt = f"""下面是今天的科技前沿要闻清单。请只输出 JSON:
+    pool = _digest_pool(items, limit=24)
+    lines = "\n".join(f"{n['id']}. [{n['category']}·{n.get('source','')}] {n['title']}" for n in pool)
+    prompt = f"""下面是今天全球科技前沿高信号要闻清单。请只输出 JSON:
 {{
-  "text": "120字以内的今日要闻综述,像专业科技日报的开篇导语,概括今天最值得关注的几个方向",
-  "highlights": ["挑3-5条最重要的 id,必须原样使用清单里的字符串 id"]
+  "text": "130字以内的今日科技情报简报,像顶级科技研报早报导语,点出今天最关键的2-3个产业趋势与实质突破,绝不泛泛而谈",
+  "highlights": ["挑4-5条最具行业影响力的 id,尽量覆盖不同赛道与来源,必须原样使用清单里的字符串 id"]
 }}
 不要编造清单之外的内容。
 
@@ -890,7 +951,7 @@ def make_digest(items):
 """
     try:
         out = extract_json(call_model(prompt, max_tokens=600, system=ENRICH_SYS))
-        valid_ids = {str(n.get('id', '')) for n in items[:20]}
+        valid_ids = {str(n.get('id', '')) for n in pool}
         hl = [str(x) for x in (out.get('highlights') or []) if str(x) in valid_ids][:5]
         return {
             'text': normalize_singleline(out.get('text', '')),

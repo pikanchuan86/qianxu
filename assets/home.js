@@ -3,6 +3,8 @@
     items = [],
     category = "",
     query = "",
+    view = "signal",
+    unreadOnly = false,
     offset = 0,
     next = null,
     busy = false,
@@ -14,12 +16,15 @@
     to = "",
     viewData = null,
     feedMeta = null,
+    pulseData = null,
     serial = 0;
+
   var feed = document.getElementById("feed"),
     more = document.getElementById("more");
   var $ = function (id) {
     return document.getElementById(id);
   };
+
   function readLocation() {
     var p = new URLSearchParams(location.search);
     category = p.get("category") || "";
@@ -29,33 +34,57 @@
     to = p.get("to") || "";
     archive = p.get("archive") === "1";
     saved = p.get("saved") === "1";
+    var urlView = p.get("view");
+    if (urlView === "signal" || urlView === "wire" || urlView === "global") {
+      view = urlView;
+    } else {
+      try {
+        view = localStorage.getItem("aid-view") || "signal";
+      } catch (e) {
+        view = "signal";
+      }
+    }
+    unreadOnly = p.get("unread") === "1";
     $("searchInput").value = query;
     $("fromFilter").value = from;
     $("toFilter").value = to;
     $("sourceFilter").value = source;
     $("searchBar").hidden = !(p.get("search") === "1" || query || source || from || to);
   }
+
   function saveView() {
     var url = new URL(location.href);
-    var values = { category: category, q: query, source: source, from: from, to: to,
-      archive: archive ? "1" : "", saved: saved ? "1" : "",
-      search: $("searchBar").hidden ? "" : "1" };
+    var values = {
+      category: category,
+      q: query,
+      source: source,
+      from: from,
+      to: to,
+      view: view !== "signal" ? view : "",
+      unread: unreadOnly ? "1" : "",
+      archive: archive ? "1" : "",
+      saved: saved ? "1" : "",
+      search: $("searchBar").hidden ? "" : "1",
+    };
     Object.keys(values).forEach(function (key) {
       if (values[key]) url.searchParams.set(key, values[key]);
       else url.searchParams.delete(key);
     });
     var state = Object.assign({}, history.state, { aidFeed: null });
-    if (viewData) state.aidFeed = {
-      url: url.href, data: Object.assign({}, viewData, { items: items, nextOffset: next }),
-      offset: offset, scrollY: window.scrollY,
-    };
+    if (viewData)
+      state.aidFeed = {
+        url: url.href,
+        data: Object.assign({}, viewData, { items: items, nextOffset: next }),
+        offset: offset,
+        scrollY: window.scrollY,
+      };
     try {
       history.replaceState(state, "", url);
     } catch (e) {
-      // Filters remain shareable even when a long list exceeds the history-state quota.
       history.replaceState({ aidFeed: null }, "", url);
     }
   }
+
   function restoreView() {
     readLocation();
     var snapshot = history.state && history.state.aidFeed;
@@ -69,56 +98,168 @@
       requestAnimationFrame(function () {
         window.scrollTo(0, snapshot.scrollY || 0);
       });
-    } else load(false);
+    } else {
+      load(false);
+    }
   }
-  function itemHTML(n) {
+
+  function skeletonHTML() {
+    var rows = [];
+    for (var i = 0; i < 6; i++) {
+      rows.push(
+        '<div class="skel-card"><div class="skel-main"><div class="skel-line title"></div><div class="skel-line"></div><div class="skel-line short"></div></div><div class="skel-thumb"></div></div>',
+      );
+    }
+    return rows.join("");
+  }
+
+  function visibleItems() {
+    if (!unreadOnly) return items;
+    var read = A.readSet();
+    return items.filter(function (n) {
+      return !read.has(n.id);
+    });
+  }
+
+  function itemHTML(n, idx, isWire) {
+    var read = A.isRead(n.id);
+    var tierClass = n.signalTier === "S" ? " tier-s" : n.signalTier === "A" ? " tier-a" : "";
+    var bookmarked = A.isBookmarked(n.id);
+    var stocks = A.strongStocks(n).slice(0, 2);
+
+    if (isWire) {
+      return (
+        '<article class="item wire-item' +
+        tierClass +
+        (read ? " read" : "") +
+        '" data-id="' +
+        A.esc(n.id) +
+        '" data-idx="' +
+        idx +
+        '"><div class="wire-time" title="' +
+        A.esc(A.dateLabel(n.ts)) +
+        '">' +
+        A.esc(A.clockLabel(n.ts)) +
+        '</div><div class="item-body"><div class="item-title-row"><a class="item-title" href="detail.html?id=' +
+        encodeURIComponent(n.id) +
+        '" data-open-id="' +
+        A.esc(n.id) +
+        '">' +
+        A.esc(n.title) +
+        "</a></div>" +
+        (n.whyItMatters
+          ? '<p class="item-why">' + A.esc(n.whyItMatters) + "</p>"
+          : '<p class="item-summary">' + A.esc(n.summary) + "</p>") +
+        '<div class="item-meta"><span class="chip">' +
+        A.esc(n.category) +
+        "</span>" +
+        A.signalBadgeHTML(n) +
+        '<span class="meta-src">' +
+        A.esc(n.source) +
+        "</span>" +
+        stocks.map(A.stockTag).join("") +
+        '</div></div><button class="save-btn icon-btn' +
+        (bookmarked ? " selected" : "") +
+        '" data-id="' +
+        A.esc(n.id) +
+        '" title="收藏" aria-label="收藏" aria-pressed="' +
+        bookmarked +
+        '">' +
+        A.icon("bookmark") +
+        "</button></article>"
+      );
+    }
+
     return (
       '<article class="item' +
-      (A.isRead(n.id) ? " read" : "") +
-      '"><div class="item-body"><a class="item-title" href="detail.html?id=' +
-      encodeURIComponent(n.id) +
-      '">' +
-      A.esc(n.title) +
-      '</a><p class="item-summary">' +
-      A.esc(n.summary) +
-      '</p><div class="item-meta"><span class="chip">' +
+      tierClass +
+      (read ? " read" : "") +
+      '" data-id="' +
+      A.esc(n.id) +
+      '" data-idx="' +
+      idx +
+      '"><div class="item-body"><div class="item-kicker-row"><span class="chip">' +
       A.esc(n.category) +
-      "</span><span>" +
+      "</span>" +
+      A.signalBadgeHTML(n) +
+      '<span class="meta-src">' +
       A.esc(n.source) +
       '</span><time datetime="' +
-      A.esc(n.ts) +
+      A.esc(n.ts || "") +
       '" title="' +
       A.esc(A.dateLabel(n.ts)) +
       '">' +
-      A.relTime(n.ts) +
-      "</time>" +
-      A.strongStocks(n).slice(0, 1).map(A.stockTag).join("") +
-      "</div></div>" +
+      A.esc(A.relTime(n.ts) || n.time || "") +
+      '</time></div><a class="item-title" href="detail.html?id=' +
+      encodeURIComponent(n.id) +
+      '" data-open-id="' +
+      A.esc(n.id) +
+      '">' +
+      A.esc(n.title) +
+      "</a>" +
+      (n.whyItMatters
+        ? '<p class="item-why"><strong>影响</strong> ' + A.esc(n.whyItMatters) + "</p>"
+        : '<p class="item-summary">' + A.esc(n.summary) + "</p>") +
+      (stocks.length
+        ? '<div class="item-stocks">' + stocks.map(A.stockTag).join("") + "</div>"
+        : "") +
+      "</div>" +
       A.coverHTML(n) +
       '<button class="save-btn icon-btn' +
-      (A.isBookmarked(n.id) ? " selected" : "") +
+      (bookmarked ? " selected" : "") +
       '" data-id="' +
-      n.id +
+      A.esc(n.id) +
       '" title="收藏" aria-label="收藏" aria-pressed="' +
-      A.isBookmarked(n.id) +
+      bookmarked +
       '">' +
       A.icon("bookmark") +
       "</button></article>"
     );
   }
+
+  function handleReaderSync(kind, id, active) {
+    if (kind === "read") {
+      var card = feed.querySelector('.item[data-id="' + id + '"]');
+      if (card) card.classList.add("read");
+      if (unreadOnly) render();
+    } else if (kind === "bookmark") {
+      var btn = feed.querySelector('.save-btn[data-id="' + id + '"]');
+      if (btn) {
+        btn.classList.toggle("selected", Boolean(active));
+        btn.setAttribute("aria-pressed", String(Boolean(active)));
+      }
+      if (saved) {
+        items = A.bookmarks();
+        $("resultCount").textContent = items.length + " 条";
+        render();
+      }
+    }
+  }
+
   function render() {
-    feed.innerHTML = items.length
-      ? items.map(itemHTML).join("")
-      : '<div class="empty">没有匹配的资讯</div>';
-    more.hidden = next == null;
+    var list = visibleItems();
+    var isWire = view === "wire" && !saved;
+    feed.classList.toggle("wire-mode", isWire);
+    feed.innerHTML = list.length
+      ? list
+          .map(function (n, idx) {
+            return itemHTML(n, idx, isWire);
+          })
+          .join("")
+      : '<div class="empty">' +
+        (unreadOnly ? "当前列表已全部读完" : "没有匹配的资讯") +
+        "</div>";
+    more.hidden = next == null || saved;
+
     feed.querySelectorAll(".save-btn").forEach(function (b) {
-      b.onclick = function () {
-        var n = items.find(function (n) {
-          return n.id === b.dataset.id;
+      b.onclick = function (e) {
+        e.stopPropagation();
+        var n = items.find(function (x) {
+          return x.id === b.dataset.id;
         });
         var selected = A.toggleBookmark(n);
         b.classList.toggle("selected", selected);
-        b.setAttribute("aria-pressed", selected);
+        b.setAttribute("aria-pressed", String(selected));
         if (saved) {
           items = A.bookmarks();
           $("resultCount").textContent = items.length + " 条";
@@ -127,127 +268,379 @@
         saveView();
       };
     });
+
+    feed.querySelectorAll("article.item").forEach(function (card) {
+      card.onclick = function (e) {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+        if (e.target.closest(".save-btn, .stock-pill")) return;
+        var link = e.target.closest("a[href]");
+        if (link && !link.dataset.openId) return;
+        e.preventDefault();
+        var id = card.dataset.id;
+        var idx = list.findIndex(function (x) {
+          return x.id === id;
+        });
+        var stub = list[idx];
+        if (stub) {
+          A.openReader(stub, {
+            list: list,
+            index: idx,
+            onStateChange: handleReaderSync,
+          });
+        }
+      };
+    });
   }
+
   function showStatus(s) {
     if (!s) return;
     var health = A.updateHealth(s);
-    $("updateStatus").textContent =
+    var btn = $("updateStatus");
+    var txt = btn.querySelector(".status-text");
+    var label =
+      health.state === "error" || health.state === "stalled"
+        ? health.label
+        : (s.checkedAt ? A.clockLabel(s.checkedAt) + " 更新" : "已同步");
+    if (txt) txt.textContent = label;
+    else btn.textContent = label;
+    btn.dataset.state = health.state;
+    btn.classList.toggle("warning", health.state === "error" || health.state === "stalled");
+    btn.title =
       health.label +
       " · " +
-      (s.checkedAt ? A.dateLabel(s.checkedAt) : "暂无记录") +
+      (s.checkedAt ? A.dateLabel(s.checkedAt) : "") +
       " · 本轮新增 " +
       (s.added || 0) +
-      " 条";
-    $("updateStatus").classList.toggle("warning", health.state !== "ok");
-    $("updateStatus").dataset.state = health.state;
+      " 条（点击查看详情）";
+
     var failed = (s.sources || []).filter(function (x) {
       return !x.ok;
     });
-    $("updateDetails").innerHTML =
+    var okCount = (s.sources || []).length - failed.length;
+    var detailsHTML =
       "<p>最后检查 <strong>" +
-      A.dateLabel(s.checkedAt) +
+      A.esc(A.dateLabel(s.checkedAt) || "暂无") +
       "</strong></p><p>最后入库 <strong>" +
-      (A.dateLabel(s.lastIngestedAt) || "暂无记录") +
+      A.esc(A.dateLabel(s.lastIngestedAt) || "暂无") +
       "</strong></p><p>最新报道 <strong>" +
-      A.dateLabel(s.latestPublishedAt) +
-      "</strong></p><p>待重试 <strong>" +
+      A.esc(A.dateLabel(s.latestPublishedAt) || "暂无") +
+      "</strong></p><p>本轮新增 <strong>" +
+      (s.added || 0) +
+      " 条</strong></p>" +
+      ((s.sources || []).length
+        ? "<p>信源在线 <strong>" + okCount + " / " + s.sources.length + "</strong></p>"
+        : "") +
+      "<p>待重试 <strong>" +
       (s.pendingRetries || 0) +
-      "</strong></p><p" + (s.exhaustedRetries ? ' class="warning"' : "") +
-      ">重试耗尽 <strong>" + (s.exhaustedRetries || 0) + "</strong></p>" +
+      "</strong></p><p>拦截归档 <strong>" +
+      (s.exhaustedRetries || 0) +
+      "</strong></p>" +
       (s.stale ? '<p class="warning">当前使用缓存数据</p>' : "") +
       (s.error ? '<p class="warning">更新错误：' + A.esc(s.error) + "</p>" : "") +
       (failed.length
-        ? '<p class="warning">来源异常：' +
+        ? '<p class="warning">来源波动：' +
           failed
             .map(function (x) {
-              return A.esc(x.source) + (x.error ? "（" + A.esc(x.error) + "）" : "");
+              return A.esc(x.source);
             })
             .join("、") +
           "</p>"
         : "");
-    $("updateInfo").innerHTML = $("updateDetails").innerHTML;
+    $("updateDetails").innerHTML = detailsHTML;
+    $("updateInfo").innerHTML = detailsHTML;
   }
-  function renderDigest(d) {
+
+  function renderDigest(d, pulse, archiveTotal) {
+    var showHero = !saved && !query && !source && !from && !to && !category && !archive;
+    $("heroSection").hidden = !showHero;
+    if (!showHero) return;
+
+    var genTime = d && d.generatedAt ? A.dateLabel(d.generatedAt) : "";
+    var globalBadge =
+      pulse && typeof pulse.globalRatio === "number"
+        ? '<span class="hero-stat">海外一手 ' + pulse.globalRatio + "%</span>"
+        : "";
+    var totalBadge = archiveTotal
+      ? '<span class="hero-stat">归档 ' + Number(archiveTotal).toLocaleString("zh-CN") + " 篇</span>"
+      : "";
+
     $("digest").innerHTML =
       d && d.text
-        ? '<details class="digest"><summary>今日综述 <span>AI 整理</span>' +
-          A.icon("chevron-down") +
-          "</summary><p>" +
+        ? '<div class="digest-hero"><div class="digest-hero-head"><div class="digest-hero-title"><span class="digest-pill">今日情报简报</span>' +
+          (genTime ? '<time class="digest-time">' + A.esc(genTime) + "</time>" : "") +
+          '</div><div class="digest-hero-stats">' +
+          globalBadge +
+          totalBadge +
+          '</div></div><p class="digest-hero-text">' +
           A.esc(d.text) +
-          "</p></details>"
+          '</p><div class="digest-hero-foot"><button type="button" class="digest-ask-btn" id="digestAskBtn">' +
+          A.icon("message-circle") +
+          "<span>让 AI 深度解读今日科技主线</span></button></div></div>"
         : "";
-    var ids = (d && d.highlights) || [];
-    Promise.all(
-      ids.slice(0, 4).map(function (id) {
-        return A.getArticle(id).catch(function () {
-          return null;
+
+    var askBtn = $("digestAskBtn");
+    if (askBtn) {
+      askBtn.onclick = function () {
+        A.openChat({
+          prompt: "结合今天的最新科技要闻，用结构化要点总结今日最值得关注的 3 条主线、背后推动力及涉及的核心上市公司。",
         });
-      }),
-    ).then(function (ns) {
-      $("highlights").innerHTML = ns
-        .filter(Boolean)
-        .map(function (n) {
+      };
+    }
+
+    var ids = (d && d.highlights) || [];
+    if (!ids.length) {
+      $("spotlightWrap").hidden = true;
+    } else {
+      Promise.all(
+        ids.slice(0, 5).map(function (id) {
+          return A.getArticle(id).catch(function () {
+            return null;
+          });
+        }),
+      ).then(function (ns) {
+        var valid = ns.filter(Boolean);
+        $("spotlightWrap").hidden = !valid.length;
+        if (!valid.length) return;
+        $("highlights").innerHTML = valid
+          .map(function (n, idx) {
+            return (
+              '<a class="spotlight-card" href="detail.html?id=' +
+              encodeURIComponent(n.id) +
+              '" data-spot-idx="' +
+              idx +
+              '"><div class="spot-top"><span class="chip">' +
+              A.esc(n.category) +
+              '</span><span class="spot-src">' +
+              A.esc(n.source) +
+              '</span></div><strong class="spot-title">' +
+              A.esc(n.title) +
+              "</strong>" +
+              (n.whyItMatters
+                ? '<span class="spot-why">' + A.esc(n.whyItMatters) + "</span>"
+                : '<span class="spot-time">' + A.esc(A.relTime(n.ts) || A.dateLabel(n.ts)) + "</span>") +
+              "</a>"
+            );
+          })
+          .join("");
+        $("highlights").querySelectorAll("[data-spot-idx]").forEach(function (a) {
+          a.onclick = function (e) {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+            e.preventDefault();
+            var idx = Number(a.dataset.spotIdx);
+            A.openReader(valid[idx], {
+              list: valid,
+              index: idx,
+              onStateChange: handleReaderSync,
+            });
+          };
+        });
+      });
+    }
+
+    if (pulse && (pulse.hotStocks.length || pulse.hotTags.length)) {
+      var parts = [];
+      pulse.hotStocks.slice(0, 6).forEach(function (s) {
+        parts.push(
+          '<a class="pulse-chip stock" href="stock.html?symbol=' +
+            encodeURIComponent(s.ticker) +
+            '"><span>' +
+            A.esc(s.name) +
+            '</span><small>' +
+            A.esc(s.ticker) +
+            " · " +
+            s.count +
+            "</small></a>",
+        );
+      });
+      pulse.hotTags.slice(0, 6).forEach(function (t) {
+        parts.push(
+          '<button type="button" class="pulse-chip tag" data-pulse-tag="' +
+            A.esc(t.tag) +
+            '">#' +
+            A.esc(t.tag) +
+            "</button>",
+        );
+      });
+      $("pulseStrip").innerHTML =
+        '<span class="pulse-label">热议脉搏</span><div class="pulse-chips">' +
+        parts.join("") +
+        "</div>";
+      $("pulseStrip").hidden = false;
+      $("pulseStrip").querySelectorAll("[data-pulse-tag]").forEach(function (btn) {
+        btn.onclick = function () {
+          applySearchQuery(btn.dataset.pulseTag);
+        };
+      });
+    } else {
+      $("pulseStrip").hidden = true;
+    }
+  }
+
+  function renderSidebarPulse(pulse) {
+    if (!pulse) return;
+    if (pulse.hotCategories && pulse.hotCategories.length) {
+      $("sectorCard").hidden = false;
+      $("sectorBars").innerHTML = pulse.hotCategories
+        .map(function (c) {
           return (
-            '<a class="highlight" href="detail.html?id=' +
-            n.id +
-            '"><span class="chip">' +
-            A.esc(n.category) +
+            '<button type="button" class="sector-row" data-sector="' +
+            A.esc(c.category) +
+            '"><div class="sector-row-top"><span>' +
+            A.esc(c.category) +
             "</span><strong>" +
-            A.esc(n.title) +
-            "</strong><small>" +
-            A.esc(n.source) +
-            "</small></a>"
+            c.pct +
+            '%</strong></div><div class="sector-track"><div class="sector-fill" style="width:' +
+            Math.max(8, c.pct) +
+            '%"></div></div></button>'
           );
         })
         .join("");
-    });
-  }
-  function applyData(d, append) {
-    feedMeta = d;
-    version = d.version;
-    items = saved ? A.bookmarks() : (append ? items.concat(d.items) : d.items);
-    next = saved ? null : d.nextOffset;
-    viewData = d;
-    $("feedTitle").textContent = saved ? "我的收藏" : query ? "搜索结果" :
-      category || (d.scope === "archive" ? "历史资讯" : "最新资讯");
-    $("resultCount").textContent = saved ? items.length + " 条" : d.total + " 条" +
-      (d.scope === "recent" ? " · 归档 " + d.categoryTotal + " 条" : "");
-    $("scopeFilter").hidden = Boolean(saved || query || source || from || to);
-    $("scopeFilter").querySelectorAll("button").forEach(function (button) {
-      button.setAttribute("aria-pressed", String(button.dataset.archive === (archive ? "1" : "0")));
-    });
-    $("savedBtn").classList.toggle("active", saved);
-    showStatus(d.status);
-    render();
-    if (!append) {
-      renderDigest(d.digest);
-      $("newNews").hidden = true;
-    }
-    if (!$("tabs").children.length) {
-      $("tabs").innerHTML = ["", ...A.catOrder]
-        .filter(function (c) { return !c || d.categories[c]; })
-        .map(function (c) {
-          return '<button class="tab" data-cat="' + A.esc(c) + '">' + A.esc(c || "全部") + "</button>";
-        }).join("");
-      $("tabs").querySelectorAll("button").forEach(function (button) {
-        button.onclick = function () {
+      $("sectorBars").querySelectorAll("[data-sector]").forEach(function (btn) {
+        btn.onclick = function () {
           saved = false;
-          category = button.dataset.cat;
+          category = btn.dataset.sector;
           load(false);
         };
       });
     }
-    $("tabs").querySelectorAll("button").forEach(function (button) {
-      button.classList.toggle("active", !saved && button.dataset.cat === category);
-    });
-    if ($("sourceFilter").options.length === 1)
-      Object.keys(d.sources || {}).sort().forEach(function (name) {
-        var option = document.createElement("option");
-        option.value = option.textContent = name;
-        $("sourceFilter").appendChild(option);
+    if (pulse.hotStocks && pulse.hotStocks.length) {
+      $("stockCard").hidden = false;
+      $("hotStocksList").innerHTML = pulse.hotStocks
+        .slice(0, 8)
+        .map(function (s) {
+          return (
+            '<a class="hot-stock-row" href="stock.html?symbol=' +
+            encodeURIComponent(s.ticker) +
+            '" data-side-ticker="' +
+            A.esc(s.ticker) +
+            '"><div><strong>' +
+            A.esc(s.name) +
+            '</strong><small>' +
+            A.esc(s.ticker) +
+            " · " +
+            s.count +
+            ' 篇提及</small></div><span class="hot-stock-q" data-side-q="' +
+            A.esc(s.ticker) +
+            '"></span></a>'
+          );
+        })
+        .join("");
+      A.fetchQuotes(
+        pulse.hotStocks.slice(0, 8).map(function (s) {
+          return s.ticker;
+        }),
+      ).then(function (quotes) {
+        $("hotStocksList")
+          .querySelectorAll("[data-side-q]")
+          .forEach(function (el) {
+            var q = quotes[String(el.dataset.sideQ || "").toUpperCase()];
+            if (!q) return;
+            var up = q.changePercent >= 0;
+            el.className = "hot-stock-q " + (up ? "up" : "down");
+            el.textContent = (up ? "+" : "") + Number(q.changePercent).toFixed(2) + "%";
+          });
       });
+    }
+  }
+
+  function applySearchQuery(q) {
+    saved = false;
+    query = String(q || "").trim();
+    $("searchInput").value = query;
+    $("searchBar").hidden = false;
+    load(false);
+  }
+
+  function syncToolbarState() {
+    $("viewSwitch")
+      .querySelectorAll("button")
+      .forEach(function (btn) {
+        var active = btn.dataset.view === view;
+        btn.setAttribute("aria-selected", String(active));
+        btn.classList.toggle("active", active);
+      });
+    $("unreadBtn").setAttribute("aria-pressed", String(unreadOnly));
+    $("unreadBtn").classList.toggle("active", unreadOnly);
+    $("scopeFilter")
+      .querySelectorAll("button")
+      .forEach(function (button) {
+        button.setAttribute("aria-pressed", String(button.dataset.archive === (archive ? "1" : "0")));
+      });
+    $("scopeFilter").hidden = Boolean(saved || query || source || from || to);
+    $("viewSwitch").hidden = Boolean(saved);
+    $("savedBtn").classList.toggle("active", saved);
+  }
+
+  function applyData(d, append) {
+    feedMeta = d;
+    version = d.version;
+    if (d.pulse) pulseData = d.pulse;
+    items = saved ? A.bookmarks() : append ? items.concat(d.items) : d.items;
+    next = saved ? null : d.nextOffset;
+    viewData = d;
+
+    var viewTitle =
+      view === "signal" ? "情报精选" : view === "global" ? "海外一手" : "实时快讯";
+    $("feedTitle").textContent = saved
+      ? "我的收藏"
+      : query
+        ? "搜索：" + query
+        : category || (d.scope === "archive" ? "全库归档" : viewTitle);
+    $("resultCount").textContent = saved
+      ? items.length + " 条"
+      : d.total +
+        " 条" +
+        (d.scope === "recent" && d.categoryTotal
+          ? " · 归档 " + Number(d.categoryTotal).toLocaleString("zh-CN") + " 条"
+          : "");
+
+    syncToolbarState();
+    showStatus(d.status);
+    render();
+
+    if (!append) {
+      renderDigest(d.digest, pulseData, d.archiveTotal || (d.status && d.status.total));
+      if (pulseData) renderSidebarPulse(pulseData);
+      $("newNews").hidden = true;
+    }
+
+    if (!$("tabs").children.length) {
+      $("tabs").innerHTML = ["", ...A.catOrder]
+        .filter(function (c) {
+          return !c || (d.categories && d.categories[c]);
+        })
+        .map(function (c) {
+          return '<button class="tab" data-cat="' + A.esc(c) + '">' + A.esc(c || "全部") + "</button>";
+        })
+        .join("");
+      $("tabs")
+        .querySelectorAll("button")
+        .forEach(function (button) {
+          button.onclick = function () {
+            saved = false;
+            category = button.dataset.cat;
+            load(false);
+          };
+        });
+    }
+    $("tabs")
+      .querySelectorAll("button")
+      .forEach(function (button) {
+        button.classList.toggle("active", !saved && button.dataset.cat === category);
+      });
+
+    if ($("sourceFilter").options.length === 1) {
+      Object.keys(d.sources || {})
+        .sort()
+        .forEach(function (name) {
+          var option = document.createElement("option");
+          option.value = option.textContent = name;
+          $("sourceFilter").appendChild(option);
+        });
+    }
     $("sourceFilter").value = source;
   }
+
   async function load(append) {
     var ticket = ++serial;
     busy = true;
@@ -257,19 +650,29 @@
       viewData = null;
       offset = 0;
       items = [];
-      feed.innerHTML = '<div class="empty">加载中…</div>';
+      feed.innerHTML = skeletonHTML();
     }
     saveView();
     try {
       if (saved) {
-        applyData(feedMeta || {
-          items: [], nextOffset: null, version: "", sources: {},
-          categories: Object.fromEntries(A.catOrder.map(function (name) { return [name, 1]; })),
-        }, false);
+        applyData(
+          feedMeta || {
+            items: [],
+            nextOffset: null,
+            version: "",
+            sources: {},
+            categories: Object.fromEntries(
+              A.catOrder.map(function (name) {
+                return [name, 1];
+              }),
+            ),
+          },
+          false,
+        );
         saveView();
         return;
       }
-      var params = { limit: 40, offset: offset };
+      var params = { limit: 40, offset: offset, view: view };
       if (category) params.category = category;
       if (query) params.q = query;
       if (archive) params.archive = "1";
@@ -298,6 +701,25 @@
       }
     }
   }
+
+  function openSearchPalette() {
+    A.openCommandPalette({
+      hotStocks: (pulseData && pulseData.hotStocks) || [],
+      hotTags: (pulseData && pulseData.hotTags) || [],
+      initialQuery: query,
+      onApplyQuery: applySearchQuery,
+      onSelectArticle: function (target, list) {
+        A.openReader(target, {
+          list: list || [target],
+          index: (list || []).findIndex(function (x) {
+            return x.id === target.id;
+          }),
+          onStateChange: handleReaderSync,
+        });
+      },
+    });
+  }
+
   more.onclick = function () {
     if (!busy && next != null) {
       offset = next;
@@ -314,16 +736,17 @@
   };
   $("updateStatus").onclick = function () {
     $("updateInfo").hidden = !$("updateInfo").hidden;
-    this.setAttribute("aria-expanded", !$("updateInfo").hidden);
+    this.setAttribute("aria-expanded", String(!$("updateInfo").hidden));
   };
   $("themeBtn").onclick = A.toggleTheme;
   $("chatBtn").onclick = function () {
     A.openChat();
   };
   $("savedBtn").onclick = function () {
-    saved = true;
+    saved = !saved;
     load(false);
   };
+  $("cmdTrigger").onclick = openSearchPalette;
   $("searchBtn").onclick = function () {
     $("searchBar").hidden = !$("searchBar").hidden;
     if (!$("searchBar").hidden) $("searchInput").focus();
@@ -339,6 +762,33 @@
     source = from = to = "";
     load(false);
   };
+  $("unreadBtn").onclick = function () {
+    unreadOnly = !unreadOnly;
+    syncToolbarState();
+    render();
+    saveView();
+  };
+  $("markAllReadBtn").onclick = function () {
+    A.markAllRead(
+      items.map(function (n) {
+        return n.id;
+      }),
+    );
+    render();
+  };
+  $("viewSwitch")
+    .querySelectorAll("button")
+    .forEach(function (btn) {
+      btn.onclick = function () {
+        view = btn.dataset.view;
+        try {
+          localStorage.setItem("aid-view", view);
+        } catch (e) {}
+        saved = false;
+        load(false);
+      };
+    });
+
   var timer;
   $("searchInput").oninput = function () {
     clearTimeout(timer);
@@ -346,7 +796,7 @@
       saved = false;
       query = $("searchInput").value.trim();
       load(false);
-    }, 300);
+    }, 280);
   };
   ["sourceFilter", "fromFilter", "toFilter"].forEach(function (id) {
     $(id).onchange = function () {
@@ -357,12 +807,15 @@
       load(false);
     };
   });
-  $("scopeFilter").querySelectorAll("button").forEach(function (button) {
-    button.onclick = function () {
-      archive = button.dataset.archive === "1";
-      load(false);
-    };
-  });
+  $("scopeFilter")
+    .querySelectorAll("button")
+    .forEach(function (button) {
+      button.onclick = function () {
+        archive = button.dataset.archive === "1";
+        load(false);
+      };
+    });
+
   async function poll() {
     if (document.hidden) return;
     try {
@@ -370,22 +823,28 @@
       if (viewData) viewData.status = s;
       showStatus(s);
       if (version && s.version !== version) {
-        $("newNews").textContent = "有新资讯，点击更新";
+        $("newNews").textContent = "有新情报到达，点击立刻刷新";
         $("newNews").hidden = false;
       }
     } catch (e) {}
   }
   setInterval(poll, 120000);
   document.addEventListener("visibilitychange", poll);
+
   history.scrollRestoration = "manual";
   window.addEventListener("pagehide", saveView);
   window.addEventListener("popstate", restoreView);
   window.addEventListener("pageshow", function (event) {
     if (event.persisted) restoreView();
   });
-  document.addEventListener("click", function (event) {
-    if (event.target.closest("a[href]")) saveView();
-  }, true);
+  document.addEventListener(
+    "click",
+    function (event) {
+      if (event.target.closest("a[href]")) saveView();
+    },
+    true,
+  );
+
   restoreView();
   if (A.getParam("chat") === "1") A.openChat();
 })();

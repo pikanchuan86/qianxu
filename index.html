@@ -7,46 +7,98 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <meta name="theme-color" content="#087f82" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="前序" />
     <meta
       name="description"
-      content="前序，科技的下一页。聚焦人工智能、半导体、机器人、航天与科学进展，提供中文科技资讯、原文来源和 AI 问答。"
+      content="前序，全球前沿科技情报终端。零广告、高信号分级、34,000+ 历史事件时间轴、关联标的实时行情与 AI 深度追问。"
     />
-    <meta property="og:title" content="前序 · 科技的下一页" />
+    <meta property="og:title" content="前序 · 前沿科技情报终端" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="前序" />
     <title>前序 · 前沿科技情报</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" href="/assets/brand/qianxu-symbol-v1.png" />
     <link rel="apple-touch-icon" href="/assets/brand/qianxu-symbol-v1.png" />
-    <link rel="stylesheet" href="/assets/theme.css?v=20261004" />
+    <link rel="stylesheet" href="/assets/theme.css?v=20261209" />
+    <script>
+      (function () {
+        try {
+          var s = localStorage.getItem("theme");
+          var d = s
+            ? s === "dark"
+            : matchMedia("(prefers-color-scheme: dark)").matches;
+          document.documentElement.dataset.theme = d ? "dark" : "light";
+          document.documentElement.dataset.fontScale =
+            localStorage.getItem("aid-font-scale") || "md";
+        } catch (e) {}
+      })();
+    </script>
     <script src="/assets/vendor/marked.js" defer></script>
     <script src="/assets/vendor/purify.js" defer></script>
-    <script src="/assets/app.js?v=20261004" defer></script>
-    <script src="/assets/home.js?v=20261004" defer></script>
+    <script src="/assets/app.js?v=20261209" defer></script>
+    <script src="/assets/home.js?v=20261209" defer></script>
   </head>
   <body>
     <header class="topbar">
       <div class="topbar-main">
         <a class="logo" href="/" aria-label="前序首页">
-          <img class="brand-symbol" src="/assets/brand/qianxu-symbol-v1.png" width="44" height="44" alt="" fetchpriority="high" />
-          <span class="brand-type"><span class="brand-name">前序</span><span class="brand-roman">QIANXU</span></span>
+          <img
+            class="brand-symbol"
+            src="/assets/brand/qianxu-symbol-v1.png"
+            width="40"
+            height="40"
+            alt=""
+            fetchpriority="high"
+          />
+          <span class="brand-type"
+            ><span class="brand-name">前序</span
+            ><span class="brand-roman">QIANXU</span></span
+          >
           <span class="brand-category">前沿科技情报</span>
         </a>
+        <button
+          type="button"
+          class="cmd-trigger"
+          id="cmdTrigger"
+          aria-label="全局搜索"
+        >
+          <span
+            class="ui-icon"
+            style="--icon: url(/assets/icons/search.svg)"
+          ></span>
+          <span class="cmd-trigger-text">搜全库情报与标的…</span>
+          <kbd class="cmd-kbd">⌘K</kbd>
+        </button>
         <div class="topbar-actions">
           <button
+            type="button"
+            class="status-pill"
+            id="updateStatus"
+            aria-expanded="false"
+            aria-controls="updateInfo"
+            title="点击查看更新详情"
+          >
+            <span class="status-dot" aria-hidden="true"></span>
+            <span class="status-text">读取中</span>
+          </button>
+          <button
             class="icon-btn"
-            id="searchBtn"
-            title="搜索"
-            aria-label="搜索"
+            id="refreshBtn"
+            title="刷新资讯"
+            aria-label="刷新资讯"
           >
             <span
               class="ui-icon"
-              style="--icon: url(/assets/icons/search.svg)"
-            ></span></button
-          ><button
+              style="--icon: url(/assets/icons/refresh-cw.svg)"
+            ></span>
+          </button>
+          <button
             class="icon-btn"
             id="themeBtn"
-            title="切换主题"
-            aria-label="切换主题"
+            title="切换深浅主题"
+            aria-label="切换深浅主题"
           >
             <span
               class="ui-icon"
@@ -57,28 +109,23 @@
       </div>
       <nav class="tabs" id="tabs" aria-label="资讯分类"></nav>
     </header>
+
     <main class="wrap home-wrap">
-      <div class="update-bar">
-        <button
-          id="updateStatus"
-          aria-expanded="false"
-          aria-controls="updateInfo"
-        >
-          正在读取更新状态</button
-        ><button
-          class="icon-btn"
-          id="refreshBtn"
-          title="刷新资讯"
-          aria-label="刷新资讯"
-        >
-          <span
-            class="ui-icon"
-            style="--icon: url(/assets/icons/refresh-cw.svg)"
-          ></span>
-        </button>
-      </div>
       <div id="updateInfo" class="update-info" hidden></div>
       <button id="newNews" class="new-news" hidden></button>
+
+      <section class="hero-intel" id="heroSection">
+        <div id="digest"></div>
+        <div class="spotlight-wrap" id="spotlightWrap" hidden>
+          <div class="spotlight-head">
+            <span class="spotlight-label">今日重磅</span>
+            <span class="spotlight-sub">AI 综合全球一手源遴选 · 点击 0 延迟速览</span>
+          </div>
+          <div class="spotlight-strip" id="highlights"></div>
+        </div>
+        <div class="pulse-strip" id="pulseStrip" hidden></div>
+      </section>
+
       <section class="search-area" id="searchBar" hidden>
         <label class="search-field"
           ><span
@@ -88,12 +135,12 @@
           ><input
             type="search"
             id="searchInput"
-            placeholder="搜索全部历史资讯"
+            placeholder="搜索全部历史资讯（支持中英文、C++/5G、股票代码）"
             aria-label="搜索全部历史资讯" /><button
             class="icon-btn"
             id="searchClear"
-            title="关闭搜索"
-            aria-label="关闭搜索"
+            title="清除筛选"
+            aria-label="清除筛选"
           >
             <span
               class="ui-icon"
@@ -109,36 +156,65 @@
           ><label>截止日期（北京时间）<input type="date" id="toFilter" /></label>
         </div>
       </section>
+
       <div class="home-columns">
         <section class="news-column">
-          <div id="digest"></div>
-          <div class="section-title">
-            <h1 id="feedTitle">最新资讯</h1>
-            <span id="resultCount"></span>
+          <div class="feed-toolbar">
+            <div class="toolbar-top">
+              <div class="view-tabs" id="viewSwitch" role="tablist" aria-label="信息视图">
+                <button type="button" role="tab" data-view="signal" aria-selected="true">情报精选</button>
+                <button type="button" role="tab" data-view="wire" aria-selected="false">实时快讯</button>
+                <button type="button" role="tab" data-view="global" aria-selected="false">海外一手</button>
+              </div>
+              <div class="toolbar-actions">
+                <button type="button" class="mini-pill" id="unreadBtn" aria-pressed="false">仅未读</button>
+                <button type="button" class="mini-pill" id="markAllReadBtn" title="将当前列表标为已读">全部已读</button>
+                <button type="button" class="mini-pill" id="searchBtn" aria-label="高级筛选">筛选</button>
+              </div>
+            </div>
+            <div class="section-title">
+              <div class="section-title-left">
+                <h1 id="feedTitle">情报精选</h1>
+                <span id="resultCount"></span>
+              </div>
+              <div class="view-switch" id="scopeFilter" role="group" aria-label="资讯范围">
+                <button type="button" data-archive="0" aria-pressed="true">近期</button>
+                <button type="button" data-archive="1" aria-pressed="false">全库归档</button>
+              </div>
+            </div>
           </div>
-          <div class="view-switch" id="scopeFilter" role="group" aria-label="资讯范围">
-            <button type="button" data-archive="0" aria-pressed="true">近期</button>
-            <button type="button" data-archive="1" aria-pressed="false">全部历史</button>
-          </div>
-          <div id="feed" class="feed"><div class="empty">加载中…</div></div>
-          <button id="more" class="more-btn" hidden>加载更多</button>
+
+          <div id="feed" class="feed"></div>
+          <button id="more" class="more-btn" hidden>加载更多情报</button>
         </section>
+
         <aside class="side-column">
-          <h2>今日重点</h2>
-          <div id="highlights"></div>
-          <p class="aside-note">依据今日综述选取</p>
-          <h2>更新记录</h2>
-          <div id="updateDetails"></div>
+          <div class="side-card" id="sectorCard" hidden>
+            <h2>赛道热度分布</h2>
+            <div id="sectorBars" class="sector-bars"></div>
+          </div>
+          <div class="side-card" id="stockCard" hidden>
+            <div class="side-card-head">
+              <h2>热议标的</h2>
+              <a href="stock.html" class="side-link">全部行情 →</a>
+            </div>
+            <div id="hotStocksList" class="hot-stocks-list"></div>
+          </div>
+          <div class="side-card">
+            <h2>系统运行状态</h2>
+            <div id="updateDetails" class="side-status"></div>
+          </div>
         </aside>
       </div>
     </main>
-    <nav class="tabbar">
+
+    <nav class="tabbar" aria-label="主导航">
       <a class="tabbar-btn active" href="/"
         ><span
           class="ui-icon"
           style="--icon: url(/assets/icons/newspaper.svg)"
         ></span
-        ><span>资讯</span></a
+        ><span>情报</span></a
       ><a class="tabbar-btn" href="stock.html"
         ><span
           class="ui-icon"

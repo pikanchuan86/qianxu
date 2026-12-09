@@ -7,12 +7,14 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
     <meta name="theme-color" content="#087f82" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="description" content="前序 · 关联标的实时行情" />
     <meta property="og:site_name" content="前序" />
     <title>实时行情 · 前序</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" href="/assets/brand/qianxu-symbol-v1.png" />
     <link rel="apple-touch-icon" href="/assets/brand/qianxu-symbol-v1.png" />
-    <link rel="stylesheet" href="assets/theme.css?v=20261004" />
+    <link rel="stylesheet" href="assets/theme.css?v=20261209" />
     <script>
       (function () {
         try {
@@ -30,47 +32,75 @@
     <style>
       .q-card {
         background: var(--surface);
+        border: 1px solid var(--border);
         border-radius: var(--radius);
-        box-shadow: var(--shadow);
         padding: 16px;
-        margin: 12px;
+        margin: 14px 16px;
       }
       .q-hero {
-        padding: 22px 18px;
+        padding: 22px 20px;
+      }
+      .q-hero-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
       }
       .q-name {
-        font-size: 18px;
+        font-size: 20px;
         font-weight: 700;
         color: var(--text);
       }
       .q-sym {
-        font-size: 12px;
+        font-size: 13px;
         color: var(--text-3);
-        margin-left: 6px;
-        font-weight: 500;
+        margin-left: 8px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
       }
       .q-mkt {
         font-size: 11px;
-        color: var(--text-3);
-        border: 1px solid var(--border);
-        border-radius: 4px;
-        padding: 1px 6px;
+        color: var(--brand-ink);
+        background: var(--brand-soft);
+        border-radius: 99px;
+        padding: 2px 8px;
         margin-left: 8px;
+        font-weight: 600;
       }
       .q-price {
-        font-size: 34px;
+        font-size: 36px;
         font-weight: 800;
-        margin: 10px 0 2px;
-        letter-spacing: -0.5px;
+        margin: 12px 0 4px;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.1;
       }
       .q-chg {
-        font-size: 15px;
+        font-size: 16px;
         font-weight: 700;
+        font-variant-numeric: tabular-nums;
       }
       .q-time {
         font-size: 12px;
         color: var(--text-3);
         margin-top: 8px;
+        font-variant-numeric: tabular-nums;
+      }
+      .q-ask-btn {
+        margin-top: 14px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 14px;
+        border-radius: 8px;
+        background: var(--brand-soft);
+        color: var(--brand-ink);
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .q-ask-btn:hover {
+        background: var(--brand);
+        color: var(--on-brand);
       }
       .up {
         color: var(--up);
@@ -85,6 +115,10 @@
         padding: 13px 16px;
         border-top: 1px solid var(--border);
         cursor: pointer;
+        transition: background 0.14s;
+      }
+      .q-row:hover {
+        background: var(--surface-2);
       }
       .q-row:first-child {
         border-top: none;
@@ -97,9 +131,11 @@
       .q-row .l .sy {
         font-size: 12px;
         color: var(--text-3);
+        font-variant-numeric: tabular-nums;
       }
       .q-row .r {
         text-align: right;
+        font-variant-numeric: tabular-nums;
       }
       .q-row .r .p {
         font-size: 15px;
@@ -107,60 +143,80 @@
         color: var(--text);
       }
       .q-row .r .c {
-        font-size: 12px;
+        font-size: 12.5px;
         font-weight: 700;
       }
       .note {
         font-size: 12px;
         color: var(--text-3);
         line-height: 1.6;
-        margin: 6px 16px 4px;
+        margin: 8px 18px 4px;
       }
       .rel-news {
-        margin: 4px 12px;
+        margin: 8px 16px 24px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 4px 16px;
       }
       .rel-news a {
-        display: block;
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
         font-size: 14px;
-        color: var(--text-2);
-        padding: 10px 4px;
+        color: var(--text);
+        padding: 12px 0;
         border-top: 1px solid var(--border);
         line-height: 1.5;
+      }
+      .rel-news a:first-child {
+        border-top: none;
+      }
+      .rel-news a small {
+        color: var(--text-3);
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
       }
       .mkt-tabs {
         display: flex;
         gap: 8px;
-        padding: 8px 12px 0;
+        padding: 8px 16px 0;
         overflow-x: auto;
       }
       .mkt-tab {
         font-size: 13px;
-        padding: 6px 12px;
-        border-radius: 16px;
-        background: var(--surface-2);
+        padding: 6px 14px;
+        border-radius: 99px;
+        background: var(--surface);
+        border: 1px solid var(--border);
         color: var(--text-2);
         cursor: pointer;
         white-space: nowrap;
-        border: none;
       }
       .mkt-tab.active {
-        background: var(--brand-soft);
-        color: var(--brand-ink);
-        font-weight: 700;
+        background: var(--brand);
+        border-color: var(--brand);
+        color: var(--on-brand);
+        font-weight: 600;
       }
       .load-more-q {
-        margin: 8px 12px 16px;
+        margin: 8px 16px 16px;
         padding: 12px;
         text-align: center;
         background: var(--surface);
+        border: 1px solid var(--border);
         color: var(--brand-ink);
         font-size: 14px;
         font-weight: 600;
         border-radius: var(--radius);
-        box-shadow: var(--shadow);
         cursor: pointer;
-        border: none;
-        width: calc(100% - 24px);
+        width: calc(100% - 32px);
+      }
+      .stock-sec-head {
+        margin: 18px 18px 6px;
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--text);
       }
     </style>
   </head>
@@ -178,18 +234,35 @@
           style="--icon: url(/assets/icons/arrow-left.svg)"
         ></span>
       </button>
-      <div class="ht page-identity"><a class="page-brand" href="/" aria-label="前序首页"><img src="/assets/brand/qianxu-symbol-v1.png" width="30" height="30" alt="" /><span>前序</span></a><span class="page-kind">实时行情</span></div>
+      <div class="ht page-identity">
+        <a class="page-brand" href="/" aria-label="前序首页"
+          ><img
+            src="/assets/brand/qianxu-symbol-v1.png"
+            width="28"
+            height="28"
+            alt=""
+          /><span>前序</span></a
+        ><span class="page-kind">关联行情</span>
+      </div>
+      <div class="detail-head-actions">
+        <button class="icon-btn" id="themeBtn" aria-label="切换主题" title="切换主题">
+          <span
+            class="ui-icon"
+            style="--icon: url(/assets/icons/sun-moon.svg)"
+          ></span>
+        </button>
+      </div>
     </header>
 
-    <main class="wrap" id="main"><div class="empty">加载中…</div></main>
+    <main class="wrap" id="main"><div class="empty">加载行情中…</div></main>
 
-    <nav class="tabbar">
+    <nav class="tabbar" aria-label="主导航">
       <a class="tabbar-btn" href="index.html"
         ><span
           class="ui-icon"
           style="--icon: url(/assets/icons/newspaper.svg)"
         ></span
-        ><span>首页</span></a
+        ><span>情报</span></a
       >
       <a class="tabbar-btn active" href="stock.html"
         ><span
@@ -198,19 +271,25 @@
         ></span
         ><span>行情</span></a
       >
-      <a class="tabbar-btn" href="index.html?chat=1"
-        ><span
+      <button class="tabbar-btn" id="chatBtn">
+        <span
           class="ui-icon"
           style="--icon: url(/assets/icons/message-circle.svg)"
         ></span
-        ><span>问AI</span></a
-      >
+        ><span>问 AI</span>
+      </button>
     </nav>
 
-    <script src="assets/app.js?v=20261004"></script>
+    <script src="assets/vendor/marked.js"></script>
+    <script src="assets/vendor/purify.js"></script>
+    <script src="assets/app.js?v=20261209"></script>
     <script>
       var A = window.AID;
       var selectedMarket = "ALL";
+      document.getElementById("themeBtn").onclick = A.toggleTheme;
+      document.getElementById("chatBtn").onclick = function () {
+        A.openChat();
+      };
 
       function chgCls(v) {
         return v >= 0 ? "up" : "down";
@@ -239,14 +318,14 @@
         var c = chgCls(q.changePercent);
         return (
           '<div class="q-card q-hero">' +
-          '<div><span class="q-name">' +
+          '<div class="q-hero-top"><div><span class="q-name">' +
           A.esc(q.name) +
           '</span><span class="q-sym">' +
           A.esc(q.symbol) +
           "</span>" +
           '<span class="q-mkt">' +
-          q.market +
-          "</span></div>" +
+          A.esc(q.market) +
+          "</span></div></div>" +
           '<div class="q-price ' +
           c +
           '">' +
@@ -259,7 +338,12 @@
           "</div>" +
           '<div class="q-time">' +
           A.esc(q.time || "") +
-          "</div></div>"
+          "</div>" +
+          '<button type="button" class="q-ask-btn" id="stockAskBtn">' +
+          A.icon("message-circle") +
+          "<span>问 AI 梳理 " +
+          A.esc(q.name) +
+          " 近期情报催化</span></button></div>"
         );
       }
 
@@ -272,7 +356,7 @@
           var c = chgCls(q.changePercent);
           h +=
             '<div class="q-row" data-mkt="' +
-            q.market +
+            A.esc(q.market) +
             '" onclick="location.href=\'stock.html?symbol=' +
             encodeURIComponent(q.symbol) +
             "'\">" +
@@ -281,7 +365,7 @@
             '</div><div class="sy">' +
             A.esc(q.symbol) +
             " · " +
-            q.market +
+            A.esc(q.market) +
             "</div></div>" +
             '<div class="r"><div class="p">' +
             A.esc(priceStr(q)) +
@@ -300,7 +384,7 @@
           '<div class="note">' +
           (d.error ? "行情服务暂不可用(" + A.esc(d.error) + ")<br>" : "") +
           A.esc(
-            d.note || "A股/港股盘中接近实时,美股约延迟15分钟 · 来源:新浪财经",
+            d.note || "A股/港股盘中接近实时，美股约延迟15分钟 · 来源：新浪财经",
           ) +
           "</div>"
         );
@@ -314,14 +398,16 @@
         });
         if (!hit.length) return "";
         var h =
-          '<div class="section-title"><span class="bar"></span>相关资讯</div><div class="rel-news">';
-        hit.slice(0, 12).forEach(function (n) {
+          '<div class="stock-sec-head">关联情报（' + hit.length + ' 篇）</div><div class="rel-news">';
+        hit.slice(0, 15).forEach(function (n) {
           h +=
             '<a href="detail.html?id=' +
             encodeURIComponent(n.id) +
-            '">' +
+            '"><span>' +
             A.esc(n.title) +
-            "</a>";
+            "</span><small>" +
+            A.esc(A.relTime(n.ts) || A.dateLabel(n.ts)) +
+            "</small></a>";
         });
         return h + "</div>";
       }
@@ -343,7 +429,6 @@
         var BATCH = 30;
         var allSyms = [];
         var loadedQuotes = [];
-        var newsCache = [];
         var cursor = 0;
         var loadingQuotes = false;
 
@@ -369,12 +454,12 @@
             '<button class="mkt-tab" data-mkt="CN" onclick="filterMarket(\'CN\')">A股</button></div>';
           var more =
             cursor < allSyms.length
-              ? '<button class="load-more-q" id="moreQuotes">加载更多标的(' +
+              ? '<button class="load-more-q" id="moreQuotes">加载更多标的（剩余 ' +
                 (allSyms.length - cursor) +
-                ")</button>"
+                " 只）</button>"
               : "";
           main.innerHTML =
-            '<div class="section-title"><span class="bar"></span>资讯关联标的 · 按涨跌幅排序</div>' +
+            '<div class="stock-sec-head">情报关联标的 · 按波动幅度排序</div>' +
             tabs +
             (loadedQuotes.length
               ? listRows(loadedQuotes)
@@ -387,34 +472,47 @@
           filterMarket(selectedMarket);
         }
 
-        A.loadNews([], async function (news) {
-          newsCache = news || [];
-          if (symbol) {
-            var d = await getQuotes([symbol]);
-            var q = (d.quotes || [])[0];
-            main.innerHTML =
-              (q
-                ? heroCard(q)
-                : '<div class="empty">未找到 ' +
-                  A.esc(symbol) +
-                  " 的行情</div>") +
-              noteHTML(d) +
-              relatedNews(symbol, newsCache);
-          } else {
-            try {
-              allSyms = (await A.request({ symbols: 1 })).symbols;
-            } catch (e) {
+        if (symbol) {
+          Promise.all([getQuotes([symbol]), A.request({ q: symbol, limit: 20 })]).then(
+            function (results) {
+              var d = results[0];
+              var newsRes = results[1] || { items: [] };
+              var q = (d.quotes || [])[0];
               main.innerHTML =
-                '<div class="empty">标的暂时无法加载，请刷新重试。</div>';
-              return;
-            }
-            if (!allSyms.length) {
-              main.innerHTML = '<div class="empty">资讯暂无关联标的</div>';
-              return;
-            }
-            await loadMoreQuotes();
-          }
-        });
+                (q
+                  ? heroCard(q)
+                  : '<div class="empty">未找到 ' + A.esc(symbol) + " 的行情</div>") +
+                noteHTML(d) +
+                relatedNews(symbol, newsRes.items || []);
+              var askBtn = document.getElementById("stockAskBtn");
+              if (askBtn && q) {
+                askBtn.onclick = function () {
+                  A.openChat({
+                    prompt:
+                      "请结合站内最新情报归档，梳理 " +
+                      q.name +
+                      "（" +
+                      q.symbol +
+                      "）最近的关键科技与业务催化事件及主要风险点。",
+                  });
+                };
+              }
+            },
+          );
+        } else {
+          A.request({ symbols: 1 })
+            .then(function (d) {
+              allSyms = (d && d.symbols) || [];
+              if (!allSyms.length) {
+                main.innerHTML = '<div class="empty">资讯暂无关联标的</div>';
+                return;
+              }
+              return loadMoreQuotes();
+            })
+            .catch(function () {
+              main.innerHTML = '<div class="empty">标的暂时无法加载，请刷新重试。</div>';
+            });
+        }
       })();
     </script>
   </body>

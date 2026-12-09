@@ -22,6 +22,13 @@ module.exports = async function (req, res) {
         ],
       });
     }
+    if (q.timeline === "1" && q.id) {
+      const item = await store.article(String(q.id));
+      if (!item) return res.status(404).json({ error: "未找到这条资讯" });
+      const { data: idx } = await store.recentIndex(4500);
+      const timeline = store.buildTimeline(item, idx, Math.min(16, Math.max(4, parseInt(q.limit, 10) || 10)));
+      return res.status(200).json({ item, timeline });
+    }
     if (q.id) {
       const item = await store.article(String(q.id));
       return res
@@ -46,10 +53,12 @@ module.exports = async function (req, res) {
     const archived = Boolean(q.q || q.archive === "1" || q.from || q.to || q.source);
     if (archived) {
       items = await store.search(String(q.q || "").slice(0, 200), q);
+      if (q.view === "global") items = store.filterView(items, "global");
     } else {
       items = feed.data.items.filter(
         (n) => !q.category || n.category === q.category,
       );
+      if (q.view) items = store.filterView(items, q.view);
     }
     return res.status(200).json({
       items: items.slice(offset, offset + limit),
@@ -57,8 +66,10 @@ module.exports = async function (req, res) {
       archiveTotal: feed.data.total,
       categoryTotal: q.category ? (feed.data.categories[q.category] || 0) : feed.data.total,
       scope: archived ? "archive" : "recent",
+      view: q.view || "wire",
       nextOffset: offset + limit < items.length ? offset + limit : null,
       digest: feed.data.digest,
+      pulse: store.computePulse(feed.data.items),
       categories: feed.data.categories,
       sources: feed.data.sources,
       version: feed.data.version,

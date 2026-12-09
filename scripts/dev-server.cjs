@@ -13,6 +13,7 @@ const types = {
   ".json": "application/json",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".webmanifest": "application/manifest+json",
 };
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
@@ -57,7 +58,7 @@ const server = http.createServer(async (req, res) => {
     if (
       !file.startsWith(root + path.sep) ||
       name.startsWith(".") ||
-      ![".html", ".css", ".js", ".svg", ".json", ".png"].includes(path.extname(file))
+      ![".html", ".css", ".js", ".svg", ".json", ".png", ".webmanifest"].includes(path.extname(file))
     )
       return res.status(404).end();
     res.setHeader("Content-Type", types[path.extname(file)]);
