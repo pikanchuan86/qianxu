@@ -926,25 +926,70 @@ summary:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  border-radius: 6px;
+  padding: 3px 8px;
+  border-radius: 7px;
   background: var(--surface-2);
-  color: var(--brand-ink);
+  color: var(--text);
+  border: 1px solid transparent;
   font-size: 11.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  transition: background 0.14s, border-color 0.14s;
+}
+.stock-pill.bullish {
+  background: rgba(200, 43, 55, 0.08);
+  border-color: rgba(200, 43, 55, 0.22);
+  color: var(--text);
+}
+.stock-pill.bearish {
+  background: rgba(18, 128, 86, 0.09);
+  border-color: rgba(18, 128, 86, 0.24);
+  color: var(--text);
+}
+html[data-theme="dark"] .stock-pill.bullish {
+  background: rgba(255, 122, 136, 0.14);
+  border-color: rgba(255, 122, 136, 0.3);
+}
+html[data-theme="dark"] .stock-pill.bearish {
+  background: rgba(76, 212, 153, 0.14);
+  border-color: rgba(76, 212, 153, 0.3);
+}
+.imp-tag,
+.imp-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 750;
+  line-height: 1.35;
+}
+.imp-pill {
+  padding: 2px 7px;
+  font-size: 11px;
+  border-radius: 5px;
+}
+.imp-tag.bullish,
+.imp-pill.bullish {
+  background: var(--up);
+  color: #fff;
+}
+.imp-tag.bearish,
+.imp-pill.bearish {
+  background: var(--down);
+  color: #fff;
+}
+.imp-tag.neutral,
+.imp-pill.neutral {
+  background: var(--border);
+  color: var(--text-2);
 }
 .stock-pill .tk {
   color: var(--text-3);
   font-weight: 500;
 }
 .stock-pill:hover {
-  background: var(--brand);
-  color: var(--on-brand);
-}
-.stock-pill:hover .tk {
-  color: var(--on-brand);
-  opacity: 0.85;
+  border-color: var(--brand);
 }
 
 .cover {

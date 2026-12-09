@@ -3,7 +3,7 @@
     items = [],
     category = "",
     query = "",
-    view = "signal",
+    view = "latest",
     unreadOnly = false,
     offset = 0,
     next = null,
@@ -35,13 +35,13 @@
     archive = p.get("archive") === "1";
     saved = p.get("saved") === "1";
     var urlView = p.get("view");
-    if (urlView === "signal" || urlView === "wire" || urlView === "global") {
-      view = urlView;
+    if (urlView === "latest" || urlView === "signal" || urlView === "global" || urlView === "wire") {
+      view = urlView === "wire" ? "latest" : urlView;
     } else {
       try {
-        view = localStorage.getItem("aid-view") || "signal";
+        view = localStorage.getItem("aid-view-v2") || "latest";
       } catch (e) {
-        view = "signal";
+        view = "latest";
       }
     }
     unreadOnly = p.get("unread") === "1";
@@ -60,7 +60,7 @@
       source: source,
       from: from,
       to: to,
-      view: view !== "signal" ? view : "",
+      view: view !== "latest" ? view : "",
       unread: unreadOnly ? "1" : "",
       archive: archive ? "1" : "",
       saved: saved ? "1" : "",
@@ -125,7 +125,7 @@
     var read = A.isRead(n.id);
     var tierClass = n.signalTier === "S" ? " tier-s" : n.signalTier === "A" ? " tier-a" : "";
     var bookmarked = A.isBookmarked(n.id);
-    var stocks = A.strongStocks(n).slice(0, 2);
+    var stocks = A.strongStocks(n).slice(0, 3);
 
     if (isWire) {
       return (
@@ -584,7 +584,7 @@
     viewData = d;
 
     var viewTitle =
-      view === "signal" ? "情报精选" : view === "global" ? "海外一手" : "实时快讯";
+      view === "signal" ? "重磅精选" : view === "global" ? "海外一手" : "最新情报";
     $("feedTitle").textContent = saved
       ? "我的收藏"
       : query
@@ -786,7 +786,7 @@
       btn.onclick = function () {
         view = btn.dataset.view;
         try {
-          localStorage.setItem("aid-view", view);
+          localStorage.setItem("aid-view-v2", view);
         } catch (e) {}
         saved = false;
         load(false);

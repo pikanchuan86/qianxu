@@ -21,7 +21,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" href="/assets/brand/qianxu-symbol-v1.png" />
     <link rel="apple-touch-icon" href="/assets/brand/qianxu-symbol-v1.png" />
-    <link rel="stylesheet" href="/assets/theme.css?v=20261209b" />
+    <link rel="stylesheet" href="/assets/theme.css?v=20261209c" />
     <script>
       (function () {
         try {
@@ -37,8 +37,8 @@
     </script>
     <script src="/assets/vendor/marked.js" defer></script>
     <script src="/assets/vendor/purify.js" defer></script>
-    <script src="/assets/app.js?v=20261209b" defer></script>
-    <script src="/assets/home.js?v=20261209b" defer></script>
+    <script src="/assets/app.js?v=20261209c" defer></script>
+    <script src="/assets/home.js?v=20261209c" defer></script>
   </head>
   <body>
     <header class="topbar">
@@ -162,8 +162,8 @@
           <div class="feed-toolbar">
             <div class="toolbar-top">
               <div class="view-tabs" id="viewSwitch" role="tablist" aria-label="信息视图">
-                <button type="button" role="tab" data-view="signal" aria-selected="true">情报精选</button>
-                <button type="button" role="tab" data-view="wire" aria-selected="false">实时快讯</button>
+                <button type="button" role="tab" data-view="latest" aria-selected="true" class="active">最新时间</button>
+                <button type="button" role="tab" data-view="signal" aria-selected="false">重磅精选</button>
                 <button type="button" role="tab" data-view="global" aria-selected="false">海外一手</button>
               </div>
               <div class="toolbar-actions">
@@ -174,7 +174,7 @@
             </div>
             <div class="section-title">
               <div class="section-title-left">
-                <h1 id="feedTitle">情报精选</h1>
+                <h1 id="feedTitle">最新情报</h1>
                 <span id="resultCount"></span>
               </div>
               <div class="view-switch" id="scopeFilter" role="group" aria-label="资讯范围">

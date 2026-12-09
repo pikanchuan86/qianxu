@@ -442,6 +442,17 @@ def triage_candidates(candidates):
     return kept, skipped
 
 
+def normalize_impact(raw):
+    v = str(raw or '').strip().lower()
+    if v in ('bullish', 'positive', 'up', '利好', '正面', '看多'):
+        return 'bullish'
+    if v in ('bearish', 'negative', 'down', '利空', '负面', '看空'):
+        return 'bearish'
+    if v in ('neutral', '中性', '相关'):
+        return 'neutral'
+    return ''
+
+
 def _build_article_from_output(out, n, material):
     """校验并组装单条模型输出 JSON;若 skip 返回 None,若不合格抛 ValueError。"""
     if not isinstance(out, dict):
@@ -462,12 +473,16 @@ def _build_article_from_output(out, n, material):
             tk = normalize_ticker(s.get('ticker'))
             if s.get('ticker') and not tk:
                 print(f"  ⚠️ 行情源不支持的代码,已剔除:{s.get('ticker')}（{s.get('name')}）")
-            stocks.append({
+            stock_entry = {
                 'name': normalize_singleline(str(s.get('name', ''))),
                 'ticker': tk,
                 'reason': normalize_singleline(str(s.get('reason', ''))),
                 'confidence': str(s.get('confidence', '')).strip().lower(),
-            })
+            }
+            imp_dir = normalize_impact(s.get('impact'))
+            if imp_dir:
+                stock_entry['impact'] = imp_dir
+            stocks.append(stock_entry)
     raw_imp = out.get('importance')
     importance = None
     if isinstance(raw_imp, (int, float)) and not isinstance(raw_imp, bool):
@@ -530,10 +545,11 @@ def _enrich_prepared_one(n):
   "body": "中文正文,2-3个自然段,段落间用单个真实换行或双换行(禁止输出反斜杠加n),至少50个汉字;严格基于给定材料客观转述,材料简洁时保持精炼,严禁编造细节或添加空泛套话",
   "category": "从以下分类中选最贴切的一个:{'、'.join(CATEGORIES)}",
   "tags": ["2-4个中文标签"],
-  "stocks": [{{"name":"直接相关的上市公司名","ticker":"准确股票代码或空串","reason":"基于原文事实的一句话关联说明","confidence":"high/medium/low"}}]
+  "stocks": [{{"name":"直接相关的上市公司名","ticker":"准确股票代码或空串","impact":"bullish(利好)/bearish(利空)/neutral(中性)","reason":"基于原文事实的一句话关联说明","confidence":"high/medium/low"}}]
 }}
 
 importance 评分标准(整数1-5):5=改变行业格局的里程碑/旗舰模型/重大科学或政策突破;4=影响头部公司或产业链的关键技术/融资/财报/重磅开源;3=有实质技术或产业信息量的常规科技报道;2=局部小版本更新/普通消费电子或车企常规发布;1=极低信息量短讯。
+stocks.impact 判定标准:仅在原文事实构成明确商业/技术/订单/业绩正向催化时标 bullish(利好),明确构成诉讼/制裁/禁令/亏损/被替代/安全事故/业绩承压时标 bearish(利空),方向不明或双面影响标 neutral(中性)。
 排除规则:若非科技/产业政策/国防科技/关键供应链,或属促销折扣/联名周边/普通车型外观配色上市定价/常规数码开箱导购,输出 {{"skip": true, "reason": "简短说明"}}。
 忠实度硬约束:保留人物准确职务、预测期限、测试/试点阶段、临床前/动物模型限定、不确定语气及核心专有名词;stocks 仅填美股/港股(.HK)/A股(.SH/.SZ)或留空串,绝不编造行情数字。
 
@@ -602,7 +618,7 @@ def enrich_batch_prepared(prepared_list):
       "body": "中文正文,2-3个自然段,真实换行(禁止输出反斜杠加n),至少50个汉字,忠实转述,禁止空泛套话",
       "category": "从以下分类选一个:{'、'.join(CATEGORIES)}",
       "tags": ["2-4个中文标签"],
-      "stocks": [{{"name":"直接相关上市公司名","ticker":"美股/港股.HK/A股.SH或.SZ,否则空串","reason":"一句话事实关联","confidence":"high/medium/low"}}]
+      "stocks": [{{"name":"直接相关上市公司名","ticker":"美股/港股.HK/A股.SH或.SZ,否则空串","impact":"bullish/bearish/neutral","reason":"一句话事实关联","confidence":"high/medium/low"}}]
     }}
   ]
 }}

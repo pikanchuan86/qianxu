@@ -275,20 +275,51 @@
     });
   }
 
+  function stockImpactMeta(s) {
+    var imp = String((s && s.impact) || "").toLowerCase();
+    if (imp === "bullish") return { cls: "bullish", label: "利好" };
+    if (imp === "bearish") return { cls: "bearish", label: "利空" };
+    return { cls: "neutral", label: "相关" };
+  }
+
   function stockTag(s) {
-    if (!s || !s.ticker) return "";
+    if (!s || !s.name) return "";
+    var meta = stockImpactMeta(s);
+    var badge =
+      '<span class="imp-tag ' +
+      meta.cls +
+      '">' +
+      meta.label +
+      "</span>";
+    var inner =
+      badge +
+      '<span class="st-nm">' +
+      esc(s.name) +
+      "</span>" +
+      (s.ticker ? ' <span class="tk">' + esc(s.ticker) + "</span>" : "");
+    if (!s.ticker) {
+      return (
+        '<span class="stock-pill ' +
+        meta.cls +
+        '" title="' +
+        esc(s.reason || s.name) +
+        '">' +
+        inner +
+        "</span>"
+      );
+    }
     return (
-      '<a class="stock-pill" href="stock.html?symbol=' +
+      '<a class="stock-pill ' +
+      meta.cls +
+      '" href="stock.html?symbol=' +
       encodeURIComponent(s.ticker) +
       '" data-ticker="' +
       esc(s.ticker) +
       '" title="' +
-      esc(s.reason || s.name) +
+      esc((meta.label !== "相关" ? "[" + meta.label + "] " : "") + (s.reason || s.name)) +
       '">' +
-      esc(s.name) +
-      ' <span class="tk">' +
-      esc(s.ticker) +
-      "</span></a>"
+      inner +
+      "</a>"
     );
   }
 
@@ -464,15 +495,20 @@
       return s && s.name && s.confidence === "low";
     });
     if (stocks.length) {
-      html += '<section class="stockbox"><div class="stockbox-head"><h3>关联标的 · 实时行情</h3><span class="stockbox-note">AI 推断 · 非投资建议</span></div>';
+      html += '<section class="stockbox"><div class="stockbox-head"><h3>关联标的 · 利好利空与实时行情</h3><span class="stockbox-note">AI 推断 · 非投资建议</span></div>';
       stocks.forEach(function (s) {
+        var meta = stockImpactMeta(s);
         var href = s.ticker ? "stock.html?symbol=" + encodeURIComponent(s.ticker) : "stock.html";
         html +=
           '<a class="row stock-live-row" href="' +
           href +
           '" data-ticker="' +
           esc(s.ticker || "") +
-          '"><div class="stock-live-main"><div class="stock-live-top"><span class="nm">' +
+          '"><div class="stock-live-main"><div class="stock-live-top"><span class="imp-pill ' +
+          meta.cls +
+          '">' +
+          (meta.cls === "neutral" ? "中性" : meta.label) +
+          '</span><span class="nm">' +
           esc(s.name) +
           "</span>" +
           (s.ticker ? ' <span class="stock-pill rel">' + esc(s.ticker) + "</span>" : "") +

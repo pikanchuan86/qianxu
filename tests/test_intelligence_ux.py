@@ -34,13 +34,16 @@ class IntelligenceUXTest(unittest.TestCase):
             "importance": 5,
             "whyItMatters": "直接决定2027年头部AI芯片的能效与产能供给格局。",
             "takeaways": ["N2试产良率超目标5个百分点", "苹果/英伟达/AMD已锁定首批产能"],
-            "stocks": [{"name": "台积电", "ticker": "TSM", "reason": "N2制程量产主体", "confidence": "high"}],
+            "stocks": [{"name": "台积电", "ticker": "TSM", "impact": "bullish", "reason": "N2制程量产主体", "confidence": "high"}],
         }
         art = en._build_article_from_output(out, raw, "TSMC 2nm source text " * 20)
         self.assertIsNotNone(art)
         self.assertEqual(art["importance"], 5)
         self.assertEqual(art["whyItMatters"], "直接决定2027年头部AI芯片的能效与产能供给格局。")
         self.assertEqual(len(art["takeaways"]), 2)
+        self.assertEqual(art["stocks"][0]["impact"], "bullish")
+        self.assertEqual(en.normalize_impact("利空"), "bearish")
+        self.assertEqual(en.normalize_impact("中性"), "neutral")
         self.assertIn("importance", en.LIST_KEYS)
         self.assertIn("whyItMatters", en.LIST_KEYS)
         self.assertIn("takeaways", en.LIST_KEYS)

@@ -94,3 +94,26 @@ test("buildTimeline and timeline API return chronologically ordered related hist
   assert.equal(payload.item.id, target.id);
   assert.deepEqual(payload.timeline.map((x) => x.id), ["bbbbbbbbbbbbbbbb", "cccccccccccccccc"]);
 });
+
+test("latest view sorts strictly chronologically newest-first and infers bullish/bearish stock impacts", () => {
+  const items = [
+    {
+      id: "old1",
+      title: "美国起诉芯片走私案涉英伟达产品",
+      source: "TechCrunch",
+      ts: "2026-12-09T08:00:00Z",
+      stocks: [{ name: "英伟达", ticker: "NVDA", reason: "因芯片走私案遭司法部指控与合规调查" }],
+    },
+    {
+      id: "new1",
+      title: "Rivian 解锁 Uber 2.5 亿美元投资推进自动驾驶商业化",
+      source: "TechCrunch",
+      ts: "2026-12-09T14:30:00Z",
+      stocks: [{ name: "Uber", ticker: "UBER", reason: "战略投资与自动驾驶商业化合作推进" }],
+    },
+  ];
+  const out = store.filterView(items, "latest");
+  assert.deepEqual(out.map((x) => x.id), ["new1", "old1"]);
+  assert.equal(out[0].stocks[0].impact, "bullish");
+  assert.equal(out[1].stocks[0].impact, "bearish");
+});
