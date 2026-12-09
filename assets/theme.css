@@ -373,12 +373,12 @@ summary:focus-visible {
   text-align: center;
 }
 
-/* === Above-the-Fold Intelligence Hero === */
+/* === Above-the-Fold Intelligence Hero (Compact Zero-Waste) === */
 .hero-intel {
-  margin-top: 18px;
+  margin-top: 10px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 8px;
 }
 
 .digest-hero {
@@ -386,16 +386,54 @@ summary:focus-visible {
   border: 1px solid var(--border);
   border-left: 3.5px solid var(--brand);
   border-radius: var(--radius);
-  padding: 18px 20px;
+  padding: 11px 14px;
   box-shadow: var(--shadow);
+}
+.digest-hero-summary {
+  list-style: none;
+  cursor: pointer;
+}
+.digest-hero-summary::-webkit-details-marker {
+  display: none;
+}
+.digest-hero[open] .digest-hero-preview {
+  display: none;
+}
+.digest-hero[open] .digest-expand-hint .ui-icon {
+  transform: rotate(180deg);
+}
+.digest-expand-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11.5px;
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+.digest-expand-hint .ui-icon {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.16s;
+}
+.digest-hero-preview {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.digest-hero-expanded {
+  margin-top: 8px;
 }
 .digest-hero-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 10px;
+  margin-bottom: 5px;
 }
 .digest-hero-title {
   display: flex;
@@ -435,10 +473,11 @@ summary:focus-visible {
   color: var(--text);
 }
 .digest-hero-foot {
-  margin-top: 12px;
+  margin-top: 10px;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 8px;
 }
 .digest-ask-btn {
   display: inline-flex;
@@ -653,11 +692,99 @@ summary:focus-visible {
 }
 
 /* === Main 2-Column Layout === */
+.num-hi {
+  background: transparent;
+  color: var(--text);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1.5px solid var(--brand-glow);
+  padding: 0 1px;
+}
+.item-clock {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--brand-ink);
+  font-variant-numeric: tabular-nums;
+}
+.item-rel {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.item-head-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.card-ask-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+  transition: background 0.14s, color 0.14s;
+}
+.card-ask-btn:hover {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+.card-ask-btn .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+.item-facts {
+  grid-column: 1;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+}
+.item-facts li {
+  position: relative;
+  padding-left: 13px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text);
+}
+.item-facts li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--brand);
+}
+.st-chg {
+  font-size: 11px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  margin-left: 2px;
+}
+.st-chg.up {
+  color: var(--up);
+}
+.st-chg.down {
+  color: var(--down);
+}
+.compact-title {
+  margin-top: -2px;
+}
+.compact-title h1 {
+  font-size: 15px;
+}
 .home-columns {
-  margin-top: 18px;
+  margin-top: 12px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 296px;
-  gap: 24px;
+  gap: 22px;
   align-items: start;
 }
 
@@ -811,11 +938,11 @@ summary:focus-visible {
   grid-column: 2;
   grid-row: 2 / span 2;
   align-self: start;
-  width: 144px;
-  height: 94px;
+  width: 136px;
+  height: 86px;
 }
 .item-why {
-  grid-column: 1;
+  grid-column: 1 / -1;
 }
 .item-stocks {
   grid-column: 1 / -1;
@@ -2165,6 +2292,9 @@ html[data-theme="dark"] .stock-pill.bearish {
   .digest-hero-text {
     font-size: 14.5px;
   }
+  .spotlight-wrap {
+    display: none;
+  }
   .spotlight-strip {
     grid-auto-columns: 78vw;
   }
@@ -2184,7 +2314,8 @@ html[data-theme="dark"] .stock-pill.bearish {
     width: 104px;
     height: 72px;
   }
-  .item-why {
+  .item-why,
+  .item-facts {
     grid-column: 1 / -1;
   }
   .toolbar-top {

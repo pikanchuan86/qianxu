@@ -21,7 +21,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" href="/assets/brand/qianxu-symbol-v1.png" />
     <link rel="apple-touch-icon" href="/assets/brand/qianxu-symbol-v1.png" />
-    <link rel="stylesheet" href="/assets/theme.css?v=20261209d" />
+    <link rel="stylesheet" href="/assets/theme.css?v=20261209e" />
     <script>
       (function () {
         try {
@@ -37,8 +37,8 @@
     </script>
     <script src="/assets/vendor/marked.js" defer></script>
     <script src="/assets/vendor/purify.js" defer></script>
-    <script src="/assets/app.js?v=20261209d" defer></script>
-    <script src="/assets/home.js?v=20261209d" defer></script>
+    <script src="/assets/app.js?v=20261209e" defer></script>
+    <script src="/assets/home.js?v=20261209e" defer></script>
   </head>
   <body>
     <header class="topbar">
@@ -116,14 +116,14 @@
 
       <section class="hero-intel" id="heroSection">
         <div id="digest"></div>
+        <div class="pulse-strip" id="pulseStrip" hidden></div>
         <div class="spotlight-wrap" id="spotlightWrap" hidden>
           <div class="spotlight-head">
             <span class="spotlight-label">今日重磅</span>
-            <span class="spotlight-sub">AI 综合全球一手源遴选 · 点击 0 延迟速览</span>
+            <span class="spotlight-sub">点击 0 延迟速览</span>
           </div>
           <div class="spotlight-strip" id="highlights"></div>
         </div>
-        <div class="pulse-strip" id="pulseStrip" hidden></div>
       </section>
 
       <section class="search-area" id="searchBar" hidden>
@@ -162,25 +162,23 @@
           <div class="feed-toolbar">
             <div class="toolbar-top">
               <div class="view-tabs" id="viewSwitch" role="tablist" aria-label="信息视图">
-                <button type="button" role="tab" data-view="latest" aria-selected="true" class="active">最新时间</button>
-                <button type="button" role="tab" data-view="signal" aria-selected="false">重磅精选</button>
-                <button type="button" role="tab" data-view="global" aria-selected="false">海外一手</button>
+                <button type="button" role="tab" data-view="latest" aria-selected="true" class="active">最新</button>
+                <button type="button" role="tab" data-view="signal" aria-selected="false">重磅</button>
+                <button type="button" role="tab" data-view="global" aria-selected="false">海外</button>
               </div>
               <div class="toolbar-actions">
-                <button type="button" class="mini-pill" id="unreadBtn" aria-pressed="false">仅未读</button>
-                <button type="button" class="mini-pill" id="markAllReadBtn" title="将当前列表标为已读">全部已读</button>
+                <button type="button" class="mini-pill" id="unreadBtn" aria-pressed="false">未读</button>
+                <button type="button" class="mini-pill" id="markAllReadBtn" title="将当前列表标为已读">全已读</button>
                 <button type="button" class="mini-pill" id="searchBtn" aria-label="高级筛选">筛选</button>
+                <div class="view-switch" id="scopeFilter" role="group" aria-label="资讯范围">
+                  <button type="button" data-archive="0" aria-pressed="true">近期</button>
+                  <button type="button" data-archive="1" aria-pressed="false">全库</button>
+                </div>
               </div>
             </div>
-            <div class="section-title">
-              <div class="section-title-left">
-                <h1 id="feedTitle">最新情报</h1>
-                <span id="resultCount"></span>
-              </div>
-              <div class="view-switch" id="scopeFilter" role="group" aria-label="资讯范围">
-                <button type="button" data-archive="0" aria-pressed="true">近期</button>
-                <button type="button" data-archive="1" aria-pressed="false">全库归档</button>
-              </div>
+            <div class="section-title compact-title">
+              <h1 id="feedTitle">最新情报</h1>
+              <span id="resultCount"></span>
             </div>
           </div>
 

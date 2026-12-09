@@ -275,6 +275,38 @@
     });
   }
 
+  function highlightNumbers(text) {
+    var safe = esc(text);
+    return safe.replace(
+      /(?:US\$|\$|€|£|¥|HK\$)?\d+(?:[.,]\d+)?(?:\s*(?:%|个百分点|万亿|千亿|百亿|十亿|亿|百万|万|千|倍|nm|μm|GWh|MWh|kWh|MW|GW|kW|GB|TB|PB|MB|GHz|MHz|ms|秒|分钟|小时|天|年|美元|欧元|港元|人民币|元|万台|万辆|万人|家|座|台|颗|公里|伏|°C|℃|马力|牛·米|B|M|K))+/gi,
+      function (m) {
+        return '<mark class="num-hi">' + m + "</mark>";
+      },
+    );
+  }
+
+  function hydrateInlineQuotes(rootEl) {
+    if (!rootEl) return;
+    var slots = rootEl.querySelectorAll("[data-inline-q]");
+    if (!slots.length) return;
+    var tickers = [];
+    slots.forEach(function (el) {
+      var tk = String(el.dataset.inlineQ || "").trim().toUpperCase();
+      if (tk && tickers.indexOf(tk) < 0) tickers.push(tk);
+    });
+    if (!tickers.length) return;
+    fetchQuotes(tickers.slice(0, 30)).then(function (quotes) {
+      slots.forEach(function (el) {
+        var tk = String(el.dataset.inlineQ || "").trim().toUpperCase();
+        var q = quotes[tk];
+        if (!q || typeof q.changePercent !== "number") return;
+        var up = q.changePercent >= 0;
+        el.className = "st-chg " + (up ? "up" : "down");
+        el.textContent = (up ? "+" : "") + q.changePercent.toFixed(2) + "%";
+      });
+    });
+  }
+
   function stockImpactMeta(s) {
     var imp = String((s && s.impact) || "").toLowerCase();
     if (imp === "bullish") return { cls: "bullish", label: "利好" };
@@ -296,7 +328,13 @@
       '<span class="st-nm">' +
       esc(s.name) +
       "</span>" +
-      (s.ticker ? ' <span class="tk">' + esc(s.ticker) + "</span>" : "");
+      (s.ticker
+        ? ' <span class="tk">' +
+          esc(s.ticker) +
+          '</span><span class="st-chg" data-inline-q="' +
+          esc(s.ticker) +
+          '"></span>'
+        : "");
     if (!s.ticker) {
       return (
         '<span class="stock-pill ' +
@@ -467,11 +505,11 @@
       if (takeaways.length) {
         html += '<ul class="intel-points">';
         takeaways.forEach(function (pt) {
-          html += "<li>" + esc(pt) + "</li>";
+          html += "<li>" + highlightNumbers(pt) + "</li>";
         });
         html += "</ul>";
       } else if (news.summary) {
-        html += '<p class="intel-summary">' + esc(news.summary) + "</p>";
+        html += '<p class="intel-summary">' + highlightNumbers(news.summary) + "</p>";
       }
       html += "</section>";
     }
@@ -1434,6 +1472,8 @@
 
   global.AID = {
     esc: esc,
+    highlightNumbers: highlightNumbers,
+    hydrateInlineQuotes: hydrateInlineQuotes,
     safeUrl: safeUrl,
     icon: icon,
     relTime: relTime,

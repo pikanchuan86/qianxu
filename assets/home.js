@@ -170,28 +170,49 @@
       );
     }
 
+    var takeaways = Array.isArray(n.takeaways) ? n.takeaways.filter(Boolean).slice(0, 2) : [];
+    var takeawaysHTML = takeaways.length
+      ? '<ul class="item-facts">' +
+        takeaways
+          .map(function (pt) {
+            return "<li>" + A.highlightNumbers(pt) + "</li>";
+          })
+          .join("") +
+        "</ul>"
+      : "";
+    var timeClock = n.ts ? A.clockLabel(n.ts) : "";
+    var timeRel = A.relTime(n.ts) || n.time || "";
+
     return (
       '<article class="item' +
       tierClass +
       (read ? " read" : "") +
-      (n.image ? " has-cover" : "") +
       '" data-id="' +
       A.esc(n.id) +
       '" data-idx="' +
       idx +
-      '"><div class="item-head"><div class="item-kicker-row"><span class="chip">' +
+      '"><div class="item-head"><div class="item-kicker-row">' +
+      (timeClock
+        ? '<time class="item-clock" datetime="' +
+          A.esc(n.ts || "") +
+          '" title="' +
+          A.esc(A.dateLabel(n.ts)) +
+          '">' +
+          A.esc(timeClock) +
+          "</time>"
+        : "") +
+      (timeRel ? '<span class="item-rel">' + A.esc(timeRel) + "</span>" : "") +
+      '<span class="chip">' +
       A.esc(n.category) +
       "</span>" +
       A.signalBadgeHTML(n) +
       '<span class="meta-src">' +
       A.esc(n.source) +
-      '</span><time datetime="' +
-      A.esc(n.ts || "") +
-      '" title="' +
-      A.esc(A.dateLabel(n.ts)) +
-      '">' +
-      A.esc(A.relTime(n.ts) || n.time || "") +
-      '</time></div><button class="save-btn icon-btn' +
+      '</span></div><div class="item-head-btns"><button class="card-ask-btn" data-ask-id="' +
+      A.esc(n.id) +
+      '" title="问 AI 解读此条" aria-label="问 AI">' +
+      A.icon("message-circle") +
+      '</button><button class="save-btn icon-btn' +
       (bookmarked ? " selected" : "") +
       '" data-id="' +
       A.esc(n.id) +
@@ -199,20 +220,21 @@
       bookmarked +
       '">' +
       A.icon("bookmark") +
-      '</button></div><div class="item-copy"><a class="item-title" href="detail.html?id=' +
+      '</button></div></div><div class="item-copy"><a class="item-title" href="detail.html?id=' +
       encodeURIComponent(n.id) +
       '" data-open-id="' +
       A.esc(n.id) +
       '">' +
       A.esc(n.title) +
       "</a>" +
-      (!n.whyItMatters && n.summary
-        ? '<p class="item-summary">' + A.esc(n.summary) + "</p>"
+      (!takeaways.length && !n.whyItMatters && n.summary
+        ? '<p class="item-summary">' + A.highlightNumbers(n.summary) + "</p>"
         : "") +
       "</div>" +
       A.coverHTML(n) +
+      takeawaysHTML +
       (n.whyItMatters
-        ? '<p class="item-why"><strong>影响</strong> ' + A.esc(n.whyItMatters) + "</p>"
+        ? '<p class="item-why"><strong>洞察</strong> ' + A.highlightNumbers(n.whyItMatters) + "</p>"
         : "") +
       (stocks.length
         ? '<div class="item-stocks">' + stocks.map(A.stockTag).join("") + "</div>"
@@ -273,10 +295,25 @@
       };
     });
 
+    feed.querySelectorAll(".card-ask-btn").forEach(function (b) {
+      b.onclick = function (e) {
+        e.stopPropagation();
+        var n = list.find(function (x) {
+          return x.id === b.dataset.askId;
+        });
+        if (n) {
+          A.openChat({
+            focus: n,
+            prompt: "请用最精炼的要点解读这篇情报的核心突破、对相关上市公司的利好/利空逻辑，以及接下来最值得关注的催化。",
+          });
+        }
+      };
+    });
+
     feed.querySelectorAll("article.item").forEach(function (card) {
       card.onclick = function (e) {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-        if (e.target.closest(".save-btn, .stock-pill")) return;
+        if (e.target.closest(".save-btn, .card-ask-btn, .stock-pill")) return;
         var link = e.target.closest("a[href]");
         if (link && !link.dataset.openId) return;
         e.preventDefault();
@@ -294,6 +331,7 @@
         }
       };
     });
+    A.hydrateInlineQuotes(feed);
   }
 
   function showStatus(s) {
@@ -370,16 +408,19 @@
 
     $("digest").innerHTML =
       d && d.text
-        ? '<div class="digest-hero"><div class="digest-hero-head"><div class="digest-hero-title"><span class="digest-pill">今日情报简报</span>' +
+        ? '<details class="digest-hero compact"><summary class="digest-hero-summary"><div class="digest-hero-head"><div class="digest-hero-title"><span class="digest-pill">今日简报</span>' +
           (genTime ? '<time class="digest-time">' + A.esc(genTime) + "</time>" : "") +
           '</div><div class="digest-hero-stats">' +
-          globalBadge +
           totalBadge +
-          '</div></div><p class="digest-hero-text">' +
-          A.esc(d.text) +
-          '</p><div class="digest-hero-foot"><button type="button" class="digest-ask-btn" id="digestAskBtn">' +
+          '<span class="digest-expand-hint">展开 ' + A.icon("chevron-down") + '</span></div></div><p class="digest-hero-preview">' +
+          A.highlightNumbers(d.text) +
+          '</p></summary><div class="digest-hero-expanded"><p class="digest-hero-text">' +
+          A.highlightNumbers(d.text) +
+          '</p><div class="digest-hero-foot">' +
+          globalBadge +
+          '<button type="button" class="digest-ask-btn" id="digestAskBtn">' +
           A.icon("message-circle") +
-          "<span>让 AI 深度解读今日科技主线</span></button></div></div>"
+          "<span>AI 深度解读今日主线</span></button></div></div></details>"
         : "";
 
     var askBtn = $("digestAskBtn");
@@ -443,20 +484,28 @@
 
     if (pulse && (pulse.hotStocks.length || pulse.hotTags.length)) {
       var parts = [];
-      pulse.hotStocks.slice(0, 6).forEach(function (s) {
+      pulse.hotStocks.slice(0, 8).forEach(function (s) {
+        var impCls = s.impact === "bullish" ? "bullish" : s.impact === "bearish" ? "bearish" : "neutral";
+        var impTxt = s.impact === "bullish" ? "利好" : s.impact === "bearish" ? "利空" : "热议";
         parts.push(
-          '<a class="pulse-chip stock" href="stock.html?symbol=' +
+          '<a class="pulse-chip stock ' +
+            impCls +
+            '" href="stock.html?symbol=' +
             encodeURIComponent(s.ticker) +
-            '"><span>' +
+            '"><span class="imp-tag ' +
+            impCls +
+            '">' +
+            impTxt +
+            '</span><span>' +
             A.esc(s.name) +
             '</span><small>' +
             A.esc(s.ticker) +
-            " · " +
-            s.count +
-            "</small></a>",
+            '</small><span class="st-chg" data-inline-q="' +
+            A.esc(s.ticker) +
+            '"></span></a>',
         );
       });
-      pulse.hotTags.slice(0, 6).forEach(function (t) {
+      pulse.hotTags.slice(0, 5).forEach(function (t) {
         parts.push(
           '<button type="button" class="pulse-chip tag" data-pulse-tag="' +
             A.esc(t.tag) +
@@ -466,7 +515,7 @@
         );
       });
       $("pulseStrip").innerHTML =
-        '<span class="pulse-label">热议脉搏</span><div class="pulse-chips">' +
+        '<span class="pulse-label">多空风向</span><div class="pulse-chips">' +
         parts.join("") +
         "</div>";
       $("pulseStrip").hidden = false;
@@ -475,6 +524,7 @@
           applySearchQuery(btn.dataset.pulseTag);
         };
       });
+      A.hydrateInlineQuotes($("pulseStrip"));
     } else {
       $("pulseStrip").hidden = true;
     }
