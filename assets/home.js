@@ -820,13 +820,61 @@
       };
     });
 
+  function showLiveToast(text) {
+    var el = $("liveToast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "liveToast";
+      el.className = "live-toast";
+      el.setAttribute("role", "status");
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.classList.add("show");
+    clearTimeout(el._t);
+    el._t = setTimeout(function () {
+      el.classList.remove("show");
+    }, 3200);
+  }
+
   async function poll() {
-    if (document.hidden) return;
+    if (document.hidden || busy) return;
     try {
       var s = await A.request({ status: 1 });
       if (viewData) viewData.status = s;
       showStatus(s);
-      if (version && s.version !== version) {
+      if (version && s.version && s.version !== version) {
+        var canAutoInsert =
+          !saved &&
+          !query &&
+          !source &&
+          !from &&
+          !to &&
+          !archive &&
+          !A.isReaderOpen() &&
+          window.scrollY < 240;
+        if (canAutoInsert) {
+          var prevIds = new Set(items.map(function (x) { return x.id; }));
+          var params = { limit: 40, offset: 0, view: view };
+          if (category) params.category = category;
+          var fresh = await A.request(params);
+          if (fresh && Array.isArray(fresh.items)) {
+            var addedIds = fresh.items
+              .filter(function (x) { return !prevIds.has(x.id); })
+              .map(function (x) { return x.id; });
+            offset = 0;
+            applyData(fresh, false);
+            saveView();
+            if (addedIds.length) {
+              addedIds.forEach(function (id) {
+                var card = feed.querySelector('.item[data-id="' + id + '"]');
+                if (card) card.classList.add("just-arrived");
+              });
+              showLiveToast("已实时更新 " + addedIds.length + " 条新情报");
+            }
+            return;
+          }
+        }
         $("newNews").textContent = "有新情报到达，点击立刻刷新";
         $("newNews").hidden = false;
       }

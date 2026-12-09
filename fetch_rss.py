@@ -40,6 +40,14 @@ FEEDS = [
     ("Tom's Hardware", "https://www.tomshardware.com/feeds/all", "半导体与先进制造", 15),
     ("IEEE Spectrum", "https://spectrum.ieee.org/feeds/feed.rss", "AI 基础设施", 15),
     ("SpaceNews", "https://spacenews.com/feed/", "商业航天", 15),
+    # 高频实时科技/财经/半导体/安全快讯源
+    ("CNBC Tech", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=19854910", "人工智能", 12),
+    ("CNBC World", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100727362", "地缘科技", 10),
+    ("SiliconANGLE", "https://siliconangle.com/feed/", "AI 基础设施", 12),
+    ("SemiEngineering", "https://semiengineering.com/feed/", "半导体与先进制造", 10),
+    ("The Hacker News", "https://feeds.feedburner.com/TheHackersNews", "网络安全", 10),
+    ("CleanTechnica", "https://cleantechnica.com/feed/", "未来能源", 10),
+    ("9to5Mac", "https://9to5mac.com/feed/", "消费电子", 10),
     # 地缘科技 / 世界新闻
     ("BBC World", "https://feeds.bbci.co.uk/news/world/rss.xml", "地缘科技", 15),
     ("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", "地缘科技", 15),
@@ -55,6 +63,7 @@ FEEDS = [
     # 中文源
     ("极客公园", "https://www.geekpark.net/rss", "人工智能", 10),
     ("量子位", "https://www.qbitai.com/feed", "人工智能", 10),
+    ("开源中国", "https://www.oschina.net/news/rss", "人工智能", 12),
     ("IT之家", "https://www.ithome.com/rss/", "消费电子", 10),
 ]
 
@@ -83,6 +92,7 @@ _SOURCE_MIN_INTERVAL_SEC = {
     'Quanta': 300,
     'Robotics & Automation News': 300,
     'ScienceDaily': 300,
+    'SemiEngineering': 300,
 }
 RSS_CACHE_FILE = os.environ.get('AID_RSS_CACHE', '.rss_cache.json')
 UA = os.environ.get("AID_USER_AGENT", "Mozilla/5.0 (compatible; qianxu-bot/1.0)")
