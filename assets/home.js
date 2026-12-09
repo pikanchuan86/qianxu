@@ -828,7 +828,7 @@
       }
     } catch (e) {}
   }
-  setInterval(poll, 120000);
+  setInterval(poll, 45000);
   document.addEventListener("visibilitychange", poll);
 
   history.scrollRestoration = "manual";

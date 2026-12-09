@@ -70,6 +70,10 @@ _POLITE_GROUPS = {
     'medicalxpress.com': ('sciencex', 1.2),
     'phys.org': ('sciencex', 1.2),
 }
+_SOURCE_MIN_INTERVAL_SEC = {
+    'MedicalXpress': 900,
+    'TechXplore Robotics': 900,
+}
 RSS_CACHE_FILE = os.environ.get('AID_RSS_CACHE', '.rss_cache.json')
 UA = os.environ.get("AID_USER_AGENT", "Mozilla/5.0 (compatible; qianxu-bot/1.0)")
 TAG_RE = re.compile(r"<[^>]+>")
@@ -254,6 +258,15 @@ def _polite_wait(url):
 
 
 def fetch_feed(source, url, default_cat, limit=PER_FEED, *, cache_entry=None):
+    min_interval = _SOURCE_MIN_INTERVAL_SEC.get(source, 0)
+    if (
+        min_interval > 0
+        and isinstance(cache_entry, dict)
+        and cache_entry.get('items')
+        and (time.time() - float(cache_entry.get('fetched_at') or 0)) < min_interval
+    ):
+        cache_entry['hit'] = True
+        return list(cache_entry['items'])[:limit]
     _polite_wait(url)
     headers = {
         "User-Agent": UA,
@@ -332,7 +345,7 @@ def fetch_feed(source, url, default_cat, limit=PER_FEED, *, cache_entry=None):
             'tags': [],
         })
     if isinstance(cache_entry, dict):
-        cache_entry.update(etag=etag, last_modified=last_modified, items=items, hit=False)
+        cache_entry.update(etag=etag, last_modified=last_modified, items=items, hit=False, fetched_at=time.time())
     return items
 
 
@@ -404,10 +417,13 @@ def fetch_all(*, use_cache=True):
             tag = " (304)" if hit else ""
             if hit:
                 hits += 1
-            elif use_cache and isinstance(slot, dict) and (slot.get('etag') or slot.get('last_modified')):
+            elif use_cache and isinstance(slot, dict) and (
+                slot.get('etag') or slot.get('last_modified') or source in _SOURCE_MIN_INTERVAL_SEC
+            ):
                 cache[url] = {
                     'etag': slot.get('etag', ''),
                     'last_modified': slot.get('last_modified', ''),
+                    'fetched_at': slot.get('fetched_at') or time.time(),
                     'items': got,
                 }
                 cache_dirty = True
