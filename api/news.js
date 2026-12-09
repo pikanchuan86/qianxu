@@ -7,7 +7,7 @@ module.exports = async function (req, res) {
     Object.fromEntries(new URL(req.url, "http://local").searchParams);
   res.setHeader(
     "Cache-Control",
-    "public, max-age=15, s-maxage=20, stale-while-revalidate=60",
+    "public, max-age=10, s-maxage=10, stale-while-revalidate=30",
   );
   try {
     if (q.symbols === "1") {

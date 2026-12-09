@@ -73,6 +73,16 @@ _POLITE_GROUPS = {
 _SOURCE_MIN_INTERVAL_SEC = {
     'MedicalXpress': 900,
     'TechXplore Robotics': 900,
+    'OpenAI Blog': 300,
+    'DeepMind Blog': 300,
+    'HuggingFace Blog': 300,
+    'Wired': 300,
+    'MIT Tech Review': 300,
+    'IEEE Spectrum': 300,
+    'SpaceNews': 300,
+    'Quanta': 300,
+    'Robotics & Automation News': 300,
+    'ScienceDaily': 300,
 }
 RSS_CACHE_FILE = os.environ.get('AID_RSS_CACHE', '.rss_cache.json')
 UA = os.environ.get("AID_USER_AGENT", "Mozilla/5.0 (compatible; qianxu-bot/1.0)")

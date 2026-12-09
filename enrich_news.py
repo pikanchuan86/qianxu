@@ -1118,6 +1118,12 @@ def main():
     new = backfill.select_batch(new, history.get('items', {}), CAP, canonical_url,
                                 int(os.environ.get('AID_BACKFILL_CAP', '25')))
     if not new:
+        heartbeat_sec = int(os.environ.get('AID_HEARTBEAT_SEC', '300'))
+        prev_status = read_json('data/status.json', {})
+        prev_ts = ts_key({'ts': prev_status.get('checkedAt', '')}) if isinstance(prev_status, dict) else 0.0
+        if not pruned and prev_ts and (time.time() - prev_ts) < heartbeat_sec:
+            print(f"无新条目(距上次心跳 {int(time.time() - prev_ts)}s < {heartbeat_sec}s),跳过落盘 (总耗时 {time.monotonic() - t_all:.1f}s)")
+            return
         persist_batch(existing, None, queue, history, None, added=0)
         print(f"文章保持不变;已更新检查状态与队列 (总耗时 {time.monotonic() - t_all:.1f}s)")
         return

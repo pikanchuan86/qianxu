@@ -174,11 +174,12 @@
       '<article class="item' +
       tierClass +
       (read ? " read" : "") +
+      (n.image ? " has-cover" : "") +
       '" data-id="' +
       A.esc(n.id) +
       '" data-idx="' +
       idx +
-      '"><div class="item-body"><div class="item-kicker-row"><span class="chip">' +
+      '"><div class="item-head"><div class="item-kicker-row"><span class="chip">' +
       A.esc(n.category) +
       "</span>" +
       A.signalBadgeHTML(n) +
@@ -190,22 +191,7 @@
       A.esc(A.dateLabel(n.ts)) +
       '">' +
       A.esc(A.relTime(n.ts) || n.time || "") +
-      '</time></div><a class="item-title" href="detail.html?id=' +
-      encodeURIComponent(n.id) +
-      '" data-open-id="' +
-      A.esc(n.id) +
-      '">' +
-      A.esc(n.title) +
-      "</a>" +
-      (n.whyItMatters
-        ? '<p class="item-why"><strong>影响</strong> ' + A.esc(n.whyItMatters) + "</p>"
-        : '<p class="item-summary">' + A.esc(n.summary) + "</p>") +
-      (stocks.length
-        ? '<div class="item-stocks">' + stocks.map(A.stockTag).join("") + "</div>"
-        : "") +
-      "</div>" +
-      A.coverHTML(n) +
-      '<button class="save-btn icon-btn' +
+      '</time></div><button class="save-btn icon-btn' +
       (bookmarked ? " selected" : "") +
       '" data-id="' +
       A.esc(n.id) +
@@ -213,7 +199,25 @@
       bookmarked +
       '">' +
       A.icon("bookmark") +
-      "</button></article>"
+      '</button></div><div class="item-copy"><a class="item-title" href="detail.html?id=' +
+      encodeURIComponent(n.id) +
+      '" data-open-id="' +
+      A.esc(n.id) +
+      '">' +
+      A.esc(n.title) +
+      "</a>" +
+      (!n.whyItMatters && n.summary
+        ? '<p class="item-summary">' + A.esc(n.summary) + "</p>"
+        : "") +
+      "</div>" +
+      A.coverHTML(n) +
+      (n.whyItMatters
+        ? '<p class="item-why"><strong>影响</strong> ' + A.esc(n.whyItMatters) + "</p>"
+        : "") +
+      (stocks.length
+        ? '<div class="item-stocks">' + stocks.map(A.stockTag).join("") + "</div>"
+        : "") +
+      "</article>"
     );
   }
 
@@ -828,7 +832,7 @@
       }
     } catch (e) {}
   }
-  setInterval(poll, 45000);
+  setInterval(poll, 20000);
   document.addEventListener("visibilitychange", poll);
 
   history.scrollRestoration = "manual";

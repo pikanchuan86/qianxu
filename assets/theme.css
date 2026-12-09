@@ -778,16 +778,47 @@ summary:focus-visible {
 
 .item {
   position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  padding: 16px 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 16px;
+  row-gap: 8px;
+  padding: 15px 18px;
   border-radius: var(--radius);
   background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
   cursor: pointer;
   transition: border-color 0.15s, transform 0.15s, background 0.15s;
+}
+.item:has(> .cover) {
+  grid-template-columns: minmax(0, 1fr) 144px;
+}
+.item-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.item-copy {
+  grid-column: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.item > .cover {
+  grid-column: 2;
+  grid-row: 2 / span 2;
+  align-self: start;
+  width: 144px;
+  height: 94px;
+}
+.item-why {
+  grid-column: 1;
+}
+.item-stocks {
+  grid-column: 1 / -1;
 }
 .item:hover {
   border-color: var(--brand);
@@ -804,7 +835,6 @@ summary:focus-visible {
 .item.read .item-title {
   color: var(--text-2);
 }
-
 .item-body {
   flex: 1;
   min-width: 0;
@@ -922,9 +952,10 @@ summary:focus-visible {
   border-radius: 9px;
   overflow: hidden;
   background: var(--surface-2);
+  border: 1px solid var(--border);
 }
 .item .cover {
-  width: 124px;
+  width: 132px;
   height: 86px;
 }
 .cover .photo {
@@ -935,9 +966,10 @@ summary:focus-visible {
 }
 
 .save-btn {
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   color: var(--text-3);
+  margin: -4px -6px -4px 0;
 }
 .save-btn.selected {
   color: var(--brand-ink);
@@ -946,6 +978,9 @@ summary:focus-visible {
 
 /* === Wire Mode (实时快讯) === */
 .wire-item {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
   border-radius: 0;
   border: 0;
   border-top: 1px solid var(--border);
@@ -1365,6 +1400,7 @@ summary:focus-visible {
   margin: 0 0 16px;
 }
 .article .cover {
+  width: 100%;
   max-height: 360px;
 }
 
@@ -2089,14 +2125,22 @@ summary:focus-visible {
   }
   .item {
     padding: 14px 14px;
-    gap: 10px;
+    column-gap: 11px;
+    row-gap: 8px;
+  }
+  .item:has(> .cover) {
+    grid-template-columns: minmax(0, 1fr) 104px;
   }
   .item-title {
     font-size: 15.5px;
   }
-  .item .cover {
-    width: 86px;
-    height: 68px;
+  .item > .cover {
+    grid-row: 2;
+    width: 104px;
+    height: 72px;
+  }
+  .item-why {
+    grid-column: 1 / -1;
   }
   .toolbar-top {
     gap: 8px;
