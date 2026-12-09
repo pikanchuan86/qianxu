@@ -8,7 +8,7 @@ Python 采集与富化管线**仅使用标准库（零 `pip` 依赖）**，前�
 
 ## 核心特性
 
-- **多源并发 RSS/Atom 采集（[fetch_rss.py](fetch_rss.py)）**：内置 34 路公开科技/财经/科研/官方博客源，16 路并发抓取并支持 `ETag` / `If-Modified-Since` HTTP 304 条件缓存、同站限频礼貌锁、gzip 解压、Atom 原文链接优选，以及发现时间与原文发布时间分离。
+- **多源并发 RSS/Atom 采集（[fetch_rss.py](fetch_rss.py)）**：内置 56 路公开科技/财经/科研/官方博客源，16 路并发抓取并支持 `ETag` / `If-Modified-Since` HTTP 304 条件缓存、同站限频礼貌锁、gzip 解压、Atom 原文链接优选，以及发现时间与原文发布时间分离。
 - **原文完整性与安全补抓（[source_evidence.py](source_evidence.py)）**：80 字/80 词净正文门槛（剔除标题、URL、广告配置、侧边栏推荐卡片）、SSRF 防护的受限补抓（支持代理优先 fast-path）、追踪参数归一化，以及截断/付费墙显式拦截。
 - **批量预筛、受控并发改写与跨源去重（[enrich_news.py](enrich_news.py)）**：兼容任意 OpenAI `/v1/chat/completions` 接口及 Anthropic Messages 接口；支持 `/video/` 等噪声前置过滤、单次批量预筛（fail-open）、12 路并发原文抓取、按批改写（自动单篇兜底）、36 小时跨源同事件去重、二次转义换行清洗、今日综述限频生成，以及按错误类型分层的重试退避。
 - **分片存储与硬链接事务发布保护（[news_export.py](news_export.py)、[data_transaction.py](data_transaction.py)）**：

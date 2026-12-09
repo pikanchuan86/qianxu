@@ -26,34 +26,53 @@ from source_evidence import is_hacker_news, parse_date
 # RSS 源: (source 名, URL, 默认分类兜底[, 单源条数上限])。
 FEEDS = [
     # 一手 AI 研究与官方动态
-    ("OpenAI Blog", "https://openai.com/news/rss.xml", "人工智能", 5),
-    ("DeepMind Blog", "https://deepmind.google/blog/rss.xml", "人工智能", 5),
-    ("HuggingFace Blog", "https://huggingface.co/blog/feed.xml", "人工智能", 5),
+    ("OpenAI Blog", "https://openai.com/news/rss.xml", "人工智能", 8),
+    ("DeepMind Blog", "https://deepmind.google/blog/rss.xml", "人工智能", 8),
+    ("HuggingFace Blog", "https://huggingface.co/blog/feed.xml", "人工智能", 8),
+    ("NVIDIA Blog", "https://blogs.nvidia.com/feed/", "半导体与先进制造", 8),
+    ("Google AI Blog", "https://blog.google/technology/ai/rss/", "人工智能", 8),
+    ("AWS News", "https://aws.amazon.com/blogs/aws/feed/", "AI 基础设施", 10),
+    ("Cloudflare Blog", "https://blog.cloudflare.com/rss/", "网络安全", 8),
+    ("GitHub Blog", "https://github.blog/feed/", "人工智能", 8),
+    ("arXiv AI", "https://rss.arxiv.org/rss/cs.AI", "人工智能", 10),
+    ("arXiv Robotics", "https://rss.arxiv.org/rss/cs.RO", "机器人", 8),
     # 国际综合科技源
-    ("TechCrunch", "https://techcrunch.com/feed/", "人工智能", 15),
-    ("The Verge", "https://www.theverge.com/rss/index.xml", "消费电子", 10),
+    ("TechCrunch", "https://techcrunch.com/feed/", "人工智能", 20),
+    ("The Verge", "https://www.theverge.com/rss/index.xml", "消费电子", 15),
     ("Ars Technica", "https://feeds.arstechnica.com/arstechnica/index", "人工智能", 15),
     ("Wired", "https://www.wired.com/feed/rss", "人工智能", 15),
     ("MIT Tech Review", "https://www.technologyreview.com/feed/", "人工智能", 10),
-    ("Engadget", "https://www.engadget.com/rss.xml", "消费电子", 10),
-    ("Hacker News", "https://hnrss.org/frontpage", "人工智能", 15),
+    ("Engadget", "https://www.engadget.com/rss.xml", "消费电子", 12),
+    ("Hacker News", "https://hnrss.org/frontpage", "人工智能", 20),
     ("Tom's Hardware", "https://www.tomshardware.com/feeds/all", "半导体与先进制造", 15),
+    ("Phoronix", "https://www.phoronix.com/rss.php", "半导体与先进制造", 15),
+    ("ServeTheHome", "https://www.servethehome.com/feed/", "AI 基础设施", 10),
+    ("ZDNet", "https://www.zdnet.com/news/rss.xml", "人工智能", 15),
+    ("CNET News", "https://www.cnet.com/rss/news/", "消费电子", 15),
+    ("The Next Web", "https://thenextweb.com/feed", "人工智能", 10),
     ("IEEE Spectrum", "https://spectrum.ieee.org/feeds/feed.rss", "AI 基础设施", 15),
     ("SpaceNews", "https://spacenews.com/feed/", "商业航天", 15),
+    ("Spaceflight Now", "https://spaceflightnow.com/feed/", "商业航天", 10),
     # 高频实时科技/财经/半导体/安全快讯源
-    ("CNBC Tech", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=19854910", "人工智能", 12),
-    ("CNBC World", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100727362", "地缘科技", 10),
-    ("SiliconANGLE", "https://siliconangle.com/feed/", "AI 基础设施", 12),
+    ("CNBC Tech", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=19854910", "人工智能", 15),
+    ("CNBC World", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100727362", "地缘科技", 12),
+    ("SiliconANGLE", "https://siliconangle.com/feed/", "AI 基础设施", 15),
     ("SemiEngineering", "https://semiengineering.com/feed/", "半导体与先进制造", 10),
-    ("The Hacker News", "https://feeds.feedburner.com/TheHackersNews", "网络安全", 10),
-    ("CleanTechnica", "https://cleantechnica.com/feed/", "未来能源", 10),
-    ("9to5Mac", "https://9to5mac.com/feed/", "消费电子", 10),
+    ("The Hacker News", "https://feeds.feedburner.com/TheHackersNews", "网络安全", 12),
+    ("Dark Reading", "https://www.darkreading.com/rss.xml", "网络安全", 10),
+    ("SecurityWeek", "https://feeds.feedburner.com/securityweek", "网络安全", 10),
+    ("CleanTechnica", "https://cleantechnica.com/feed/", "未来能源", 12),
+    ("InsideEVs", "https://insideevs.com/rss/news/all/", "未来能源", 15),
+    ("9to5Mac", "https://9to5mac.com/feed/", "消费电子", 12),
     # 地缘科技 / 世界新闻
     ("BBC World", "https://feeds.bbci.co.uk/news/world/rss.xml", "地缘科技", 15),
     ("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", "地缘科技", 15),
     ("BBC中文", "https://feeds.bbci.co.uk/zhongwen/simp/rss.xml", "地缘科技", 15),
     # 细分板块对口源(量子/机器人/能源/航天/生物)
     ("Quanta", "https://api.quantamagazine.org/feed/", "量子科技", 10),
+    ("Nature News", "https://www.nature.com/nature.rss", "生物医药", 10),
+    ("New Atlas", "https://newatlas.com/index.rss", "机器人", 15),
+    ("Hackaday", "https://hackaday.com/blog/feed/", "机器人", 10),
     ("TechXplore Robotics", "https://techxplore.com/rss-feed/robotics-news/", "机器人", 10),
     ("Robotics & Automation News", "https://roboticsandautomationnews.com/feed/", "机器人", 10),
     ("Electrek", "https://electrek.co/feed/", "未来能源", 15),
@@ -61,15 +80,18 @@ FEEDS = [
     ("ScienceDaily", "https://www.sciencedaily.com/rss/top/science.xml", "新材料", 15),
     ("MedicalXpress", "https://medicalxpress.com/rss-feed/", "生物医药", 15),
     # 中文源
-    ("极客公园", "https://www.geekpark.net/rss", "人工智能", 10),
-    ("量子位", "https://www.qbitai.com/feed", "人工智能", 10),
-    ("开源中国", "https://www.oschina.net/news/rss", "人工智能", 12),
+    ("极客公园", "https://www.geekpark.net/rss", "人工智能", 12),
+    ("量子位", "https://www.qbitai.com/feed", "人工智能", 12),
+    ("开源中国", "https://www.oschina.net/news/rss", "人工智能", 15),
+    ("Solidot", "https://www.solidot.org/index.rss", "人工智能", 15),
+    ("cnBeta", "https://www.cnbeta.com.tw/backend.php", "消费电子", 15),
+    ("少数派", "https://sspai.com/feed", "消费电子", 10),
     ("IT之家", "https://www.ithome.com/rss/", "消费电子", 10),
 ]
 
 PER_FEED = 15
 AIHOT_TAKE = 30
-FETCH_WORKERS = int(os.environ.get('AID_FETCH_WORKERS', '16'))
+FETCH_WORKERS = int(os.environ.get('AID_FETCH_WORKERS', '24'))
 FETCH_TIMEOUT = int(os.environ.get('AID_FETCH_TIMEOUT', '10'))
 _DOMAIN_LOCKS = {}
 _DOMAIN_LOCK_GUARD = threading.Lock()
@@ -93,6 +115,17 @@ _SOURCE_MIN_INTERVAL_SEC = {
     'Robotics & Automation News': 300,
     'ScienceDaily': 300,
     'SemiEngineering': 300,
+    'NVIDIA Blog': 300,
+    'Google AI Blog': 300,
+    'AWS News': 300,
+    'Cloudflare Blog': 300,
+    'GitHub Blog': 300,
+    'Nature News': 300,
+    'arXiv AI': 900,
+    'arXiv Robotics': 900,
+    'ServeTheHome': 300,
+    'Spaceflight Now': 300,
+    '少数派': 300,
 }
 RSS_CACHE_FILE = os.environ.get('AID_RSS_CACHE', '.rss_cache.json')
 UA = os.environ.get("AID_USER_AGENT", "Mozilla/5.0 (compatible; qianxu-bot/1.0)")
